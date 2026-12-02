@@ -1,0 +1,187 @@
+:root {
+  color-scheme: dark;
+  background: #162634;
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+.scene {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #203750;
+}
+.scene::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: #203750 url('./winter-horizon.jpg') center / cover no-repeat;
+  transform: scale(var(--snow-zoom, 1));
+}
+#scene {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#scene[data-grabbed] { cursor: grabbing; }
+#scene[data-ready] { cursor: crosshair; }
+.controls {
+  display: flex;
+  gap: 7px;
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+}
+.personal-controls {
+  display: flex;
+  gap: 7px;
+  position: absolute;
+  z-index: 3;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+}
+:is(.controls, .personal-controls) button {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  padding: 0;
+  border: 1px solid #e6eaf133;
+  border-radius: 50%;
+  background: #152736b8;
+  color: #eddfbd;
+  cursor: pointer;
+  font: 1.4rem/1 system-ui, sans-serif;
+  text-decoration: none;
+}
+:is(.controls, .personal-controls) button:hover { background: #334c60; }
+:is(.controls, .personal-controls) button:focus-visible { outline: 2px solid #ffe3ad; outline-offset: 3px; }
+.personal-controls button[hidden], #photo-gallery [hidden] { display: none; }
+.controls button:disabled { cursor: wait; opacity: .55; }
+#camera[aria-pressed="true"] { color: #b8e3c7; border-color: #a9ddbb94; }
+#camera[data-camera="pending"] { border-color: #f3d393; }
+#camera[data-camera="blocked"] { color: #ffd5ad; border-color: #f4a56e; background: #4b322ce3; }
+#music[data-playing] { color: #ffe5a8; border-color: #f0d39894; }
+.speaker { display: inline-block; width: 18px; height: 18px; position: relative; }
+.speaker::before { content: ""; position: absolute; inset: 2px 6px 2px 0; background: currentColor; clip-path: polygon(0 34%, 42% 34%, 100% 0, 100% 100%, 42% 66%, 0 66%); }
+.speaker::after { content: ""; position: absolute; inset: 2px 0 2px 7px; border-right: 1.5px solid currentColor; border-radius: 50%; }
+#sound[aria-pressed="false"] span { position: relative; opacity: .65; }
+#sound[aria-pressed="false"] span::after {
+  content: "";
+  position: absolute;
+  width: 125%;
+  height: 1px;
+  left: -12%;
+  top: 50%;
+  background: currentColor;
+  transform: rotate(-45deg);
+  border: 0;
+  border-radius: 0;
+  bottom: auto;
+  right: auto;
+}
+.camera-icon {
+  width: 19px;
+  height: 13px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  position: relative;
+}
+.camera-icon::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: -4px;
+  width: 6px;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: currentColor;
+}
+.camera-icon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.camera-preview {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(64px, calc(env(safe-area-inset-top) + 53px));
+  width: min(26vw, 240px);
+  min-width: 108px;
+  overflow: hidden;
+  border: 1px solid #e6eaf133;
+  border-radius: 8px;
+  background: #13222d;
+  pointer-events: none;
+}
+.camera-preview video { width: 100%; display: block; transform: scaleX(-1); }
+#hand-overlay { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+.photo-icon { width: 17px; height: 14px; border: 1.4px solid currentColor; border-radius: 3px; position: relative; overflow: hidden; }
+.photo-icon::before { content: ""; position: absolute; width: 3.5px; height: 3.5px; background: currentColor; border-radius: 50%; top: 2px; right: 2px; }
+.photo-icon::after { content: ""; position: absolute; bottom: -1px; left: 0; width: 15px; height: 7px; background: currentColor; clip-path: polygon(0 100%, 38% 0, 67% 67%, 82% 29%, 100% 100%); }
+.eye-icon { width: 16px; height: 12px; border: 1.4px solid currentColor; border-radius: 75% 30%; transform: rotate(45deg); position: relative; }
+.eye-icon::after { content: ""; position: absolute; width: 5px; height: 5px; inset: 0; margin: auto; background: currentColor; border-radius: 50%; }
+#show-photos[aria-expanded="true"] { color: #ffe5a8; border-color: #f0d39894; }
+#photo-gallery { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+#photo-thumbnails {
+  position: absolute;
+  right: max(15px, env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-36%);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(24vw, 300px);
+  max-height: 48vh;
+  padding: 8px;
+  gap: 10px;
+  overflow: auto;
+  scrollbar-width: thin;
+  pointer-events: auto;
+}
+#photo-gallery button {
+  display: block;
+  padding: 4px;
+  border: 1px solid #dac89f;
+  border-radius: 4px;
+  background: #eee5ce;
+  box-shadow: 0 7px 23px #09172599;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#photo-thumbnails button { aspect-ratio: 1.2; min-width: 0; transition: transform .16s ease, box-shadow .16s ease; }
+#photo-thumbnails button:is(:hover,:focus-visible,[data-aimed]) { transform: scale(1.05); box-shadow: 0 0 19px 2px #ffd98fb0; outline: 1px solid #fff2c0; }
+#photo-thumbnails img { display: block; width: 100%; height: 100%; object-fit: contain; background: #223342; }
+#photo-gallery #viewed-photo {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+#viewed-photo img { display: block; width: auto; height: auto; max-width: min(81vw, 720px); max-height: 73vh; object-fit: contain; transform-origin: top left; border-radius: 6px; box-shadow: 0 10px 48px #081827b5; }
+#photo-thumbnails button[data-in-flight] img { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  #photo-gallery:not([hidden]) #photo-thumbnails button { animation: photo-arrival .38s ease-out var(--entry-delay, 0ms) backwards; }
+}
+@keyframes photo-arrival {
+  from { opacity: 0; translate: 14px 7px; }
+  to { opacity: 1; translate: 0; }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  #photo-thumbnails { top: auto; bottom: 65px; transform: none; width: min(50vw, 240px); max-height: 28vh; }
+}
+@media (prefers-reduced-motion: reduce) { #photo-thumbnails button { transition: none; } }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

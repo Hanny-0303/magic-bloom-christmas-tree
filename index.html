@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在雪地里拼装、浇灌、点亮一棵魔法圣诞树。">
+  <meta name="theme-color" content="#162634">
+  <title>魔法开花圣诞树</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./sound.js"></script>
+  <script defer src="./gallery.js"></script>
+  <script defer src="./winter.js"></script>
+</head>
+<body>
+  <main class="scene" aria-label="雪地里的魔法圣诞树">
+    <canvas id="scene" width="840" height="560" aria-label="魔法圣诞树操作区" aria-describedby="instructions"></canvas>
+    <div class="camera-preview" hidden>
+      <video id="video" autoplay playsinline muted aria-label="镜像摄像头预览"></video>
+      <canvas id="hand-overlay" aria-hidden="true"></canvas>
+    </div>
+    <div class="controls" role="group" aria-label="场景控制">
+      <button id="camera" type="button" aria-label="手势" aria-pressed="false">
+        <span class="camera-icon" aria-hidden="true"></span>
+      </button>
+      <button id="sound" type="button" aria-label="声音" aria-pressed="true">
+        <span class="speaker" aria-hidden="true"></span>
+      </button>
+      <button id="reset" type="button" aria-label="重新开始">
+        <span aria-hidden="true">↺</span>
+      </button>
+    </div>
+    <div class="personal-controls" role="group" aria-label="本机音乐和照片">
+      <button id="music" type="button" aria-label="选择本机圣诞配乐" title="选择本机配乐">
+        <span aria-hidden="true">♫</span>
+      </button>
+      <button id="add-photos" type="button" aria-label="添加本机照片" title="添加本机照片">
+        <span class="photo-icon" aria-hidden="true"></span>
+      </button>
+      <button id="show-photos" type="button" aria-label="查看照片" aria-controls="photo-gallery" aria-expanded="false" title="查看照片" hidden>
+        <span class="eye-icon" aria-hidden="true"></span>
+      </button>
+    </div>
+    <input id="photo-files" type="file" accept="image/*" multiple hidden>
+    <section id="photo-gallery" aria-label="本机照片" hidden>
+      <div id="photo-thumbnails"></div>
+      <button id="viewed-photo" type="button" aria-label="返回照片列表" hidden>
+        <img alt="正在查看的照片">
+      </button>
+    </section>
+    <p class="sr-only" id="photo-status" role="status"></p>
+    <input id="music-file" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav" hidden>
+    <audio id="background-music" preload="auto" loop></audio>
+    <p class="sr-only" id="music-status" role="status"></p>
+    <p class="sr-only" id="instructions" aria-live="polite"></p>
+    <p class="sr-only" id="camera-status" role="status"></p>
+  </main>
+</body>
+</html>
