@@ -30,7 +30,7 @@
       </button>
     </div>
     <div class="personal-controls" role="group" aria-label="本机音乐和照片">
-      <button id="music" type="button" aria-label="选择本机圣诞配乐" title="选择本机配乐">
+      <button id="music" type="button" aria-label="更换本机圣诞配乐" title="更换本机配乐">
         <span aria-hidden="true">♫</span>
       </button>
       <button id="add-photos" type="button" aria-label="添加本机照片" title="添加本机照片">
@@ -49,7 +49,7 @@
     </section>
     <p class="sr-only" id="photo-status" role="status"></p>
     <input id="music-file" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav" hidden>
-    <audio id="background-music" preload="auto" loop></audio>
+    <audio id="background-music" src="./music/deck-the-halls.mp3" preload="metadata" loop></audio>
     <p class="sr-only" id="music-status" role="status"></p>
     <p class="sr-only" id="instructions" aria-live="polite"></p>
     <p class="sr-only" id="camera-status" role="status"></p>

@@ -9,8 +9,12 @@ const winterGallery = (() => {
   const focus = document.querySelector('#viewed-photo');
   const enlarged = focus.querySelector('img');
   const status = document.querySelector('#photo-status');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const photos = [];
   let ready = false;
+  let viewing = false;
+  let started = 0;
+  let frame = 0;
   let aimed = null;
   let candidate = null;
   let candidateSince = 0;
@@ -21,8 +25,60 @@ const winterGallery = (() => {
 
   function updateToggle() {
     toggle.hidden = !ready || photos.length === 0;
-    toggle.setAttribute('aria-expanded', String(!gallery.hidden));
-    toggle.setAttribute('aria-label', gallery.hidden ? '查看照片' : '退出照片查看');
+    toggle.setAttribute('aria-expanded', String(viewing));
+    toggle.setAttribute('aria-label', viewing ? '退出照片查看' : '选择飘落的照片');
+    gallery.hidden = toggle.hidden;
+    gallery.toggleAttribute('data-viewing', viewing);
+    list.inert = !viewing;
+  }
+
+  function position(index, now) {
+    const width = list.clientWidth;
+    const height = list.clientHeight;
+    const side = index % 2 ? 1 : -1;
+    const slot = Math.floor(index / 2);
+    const seed = 1 + (index * 37 % 97) / 97;
+    const fall = 10300 + (index * 1537 % 4800);
+    const cycle = Math.max(15900, photos.length * 1850);
+    const time = (now - started + cycle - index * 1850 % cycle) % cycle + 720;
+    const progress = time / fall;
+    const phase = progress * Math.PI * 2;
+    const breeze = Math.min(width * .067, 65);
+    const lane = width * (.32 + .024 * (slot % 3));
+    return {
+      x: width * .5 + side * lane + breeze * (.64 * Math.sin(phase * 1.2 + seed) + .34 * Math.sin(phase * 2.7 + seed * 3)),
+      y: -76 + (height + 166) * progress + Math.sin(phase * 1.55 + seed) * 20,
+      angle: 13 * Math.sin(phase * 1.42 + seed) + 5.5 * Math.sin(phase * 2.6 - seed),
+      scale: (.78 + (index % 4) * .075) * (1 + .08 * Math.sin(phase * 2 + seed)),
+      flutter: 33 * Math.sin(phase * 2.1 + seed * 1.7),
+      visible: progress <= 1,
+    };
+  }
+
+  function fallPhotos(now) {
+    frame = 0;
+    if (!ready || !photos.length || motion.matches) return;
+    photos.forEach(({ card }, index) => {
+      const p = position(index, now);
+      card.hidden = !p.visible && card !== selected;
+      if (!card.hidden) card.style.transform =
+        `translate3d(${p.x}px,${p.y}px,0) translate(-50%,-50%) rotate(${p.angle}deg) perspective(650px) rotateY(${p.flutter}deg) scale(${p.scale})`;
+    });
+    frame = requestAnimationFrame(fallPhotos);
+  }
+
+  function refreshMotion() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    if (gallery.hidden) return;
+    if (motion.matches) {
+      for (const { card } of photos) {
+        card.hidden = false;
+        card.style.removeProperty('transform');
+      }
+    } else {
+      frame = requestAnimationFrame(fallPhotos);
+    }
   }
 
   function clearFocus() {
@@ -43,7 +99,7 @@ const winterGallery = (() => {
   }
 
   function close() {
-    gallery.hidden = true;
+    viewing = false;
     candidate = null;
     highlight(null);
     clearFocus();
@@ -51,105 +107,106 @@ const winterGallery = (() => {
   }
 
   function open() {
-    if (!ready || photos.length === 0 || !gallery.hidden) return false;
-    gallery.hidden = false;
+    if (!ready || photos.length === 0 || viewing) return false;
+    viewing = true;
     updateToggle();
     return true;
   }
 
   function aim(point, now = performance.now()) {
-    if (!point || gallery.hidden || selected) return;
-    const bounds = list.getBoundingClientRect();
-    if (point.x >= bounds.left && point.x <= bounds.right) {
-      if (Math.abs(point.y - bounds.top) < 14) list.scrollTop -= 7;
-      else if (Math.abs(point.y - bounds.bottom) < 14) list.scrollTop += 7;
-    }
+    if (!point || !viewing || selected) return;
     const card = document.elementFromPoint(point.x, point.y)?.closest('button[data-photo]');
     const next = card && list.contains(card) ? card : null;
     if (next !== candidate) {
       candidate = next;
       candidateSince = now;
     }
-    if (next && (next === aimed || now - candidateSince >= 65)) {
+    if (next && (next === aimed || now - candidateSince >= 45)) {
       highlight(next);
-      aimedUntil = now + 190;
+      aimedUntil = now + 220;
     } else if (now > aimedUntil) highlight(null);
   }
 
-  function thumbnailTransform(card, large) {
-    const thumb = card.querySelector('img');
-    const box = thumb.getBoundingClientRect();
-    const scale = Math.min(box.width / large.width, box.height / large.height);
-    const x = box.left + (box.width - large.width * scale) / 2 - large.left;
-    const y = box.top + (box.height - large.height * scale) / 2 - large.top;
-    return `translate(${x}px, ${y}px) scale(${scale})`;
-  }
-
-  function animatePhoto(back) {
-    const card = selected;
-    const live = enlarged.getBoundingClientRect();
+  function fly(from, to, duration, onfinish) {
     flight?.cancel();
-    const large = enlarged.getBoundingClientRect();
-    if (!large.width || !large.height || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      if (back) clearFocus();
+    if (motion.matches) {
+      onfinish();
       return;
     }
-    const thumbnail = thumbnailTransform(card, large);
-    const home = 'translate(0, 0) scale(1)';
-    const current = `translate(${live.left - large.left}px, ${live.top - large.top}px) scale(${live.width / large.width})`;
-    const animation = enlarged.animate(
-      [{ transform: back ? current : thumbnail }, { transform: back ? thumbnail : home }],
-      { duration: back ? 390 : 475, easing: 'cubic-bezier(.23,.72,.2,1)', fill: 'both' });
-    flight = animation;
+    flight = focus.animate([from, to], {
+      duration, easing: 'cubic-bezier(.23,.72,.2,1)', fill: 'both',
+    });
+    const animation = flight;
     animation.onfinish = () => {
-      if (flight !== animation) return;
-      if (back) clearFocus();
-      else {
-        animation.cancel();
-        flight = null;
-      }
+      if (animation !== flight) return;
+      flight = null;
+      animation.cancel();
+      onfinish();
     };
+  }
+
+  function transform(x, y, scale, angle = 0) {
+    return `translate(${x}px,${y}px) rotate(${angle}deg) scale(${scale})`;
   }
 
   function release() {
     if (!selected || returning) return false;
     returning = true;
-    animatePhoto(true);
+    const live = focus.getBoundingClientRect();
+    flight?.cancel();
+    const large = focus.getBoundingClientRect();
+    const p = position(Number(selected.dataset.photo), performance.now() + 410);
+    const x = p.x - (large.left + large.width / 2);
+    const y = (p.visible ? p.y : -65) - (large.top + large.height / 2);
+    const scale = selected.offsetWidth / large.width * p.scale;
+    fly({ transform: transform(live.left + live.width / 2 - large.left - large.width / 2,
+      live.top + live.height / 2 - large.top - large.height / 2, live.width / large.width) },
+    { transform: transform(x, y, scale, p.angle), opacity: p.visible ? 1 : .05 }, 410, clearFocus);
     return true;
   }
 
   function grab(card) {
-    if (!card && performance.now() > aimedUntil + 230) return false;
+    if (!card && performance.now() > aimedUntil + 180) return false;
     card ??= aimed;
-    if (!card || gallery.hidden || selected) return false;
+    if (!card || !viewing || selected) return false;
+    const box = card.getBoundingClientRect();
     selected = card;
     const thumb = card.querySelector('img');
     enlarged.src = thumb.src;
-    enlarged.width = thumb.naturalWidth;
-    enlarged.height = thumb.naturalHeight;
+    enlarged.style.setProperty('--photo-ratio', thumb.naturalWidth / thumb.naturalHeight);
     focus.hidden = false;
     card.setAttribute('data-in-flight', '');
     highlight(null);
     candidate = null;
-    animatePhoto(false);
+    const large = focus.getBoundingClientRect();
+    const p = position(Number(card.dataset.photo), performance.now());
+    fly({ transform: transform(box.left + box.width / 2 - large.left - large.width / 2,
+      box.top + box.height / 2 - large.top - large.height / 2, box.width / large.width, p.angle) },
+    { transform: 'none' }, 460, () => {});
     return true;
   }
 
   function setReady(value) {
+    if (ready === value) return;
     ready = value;
     if (!ready) close();
-    else updateToggle();
+    else {
+      started = performance.now();
+      updateToggle();
+    }
+    refreshMotion();
   }
 
   add.addEventListener('click', () => input.click());
   toggle.addEventListener('click', () => {
-    if (gallery.hidden) open();
-    else close();
+    if (viewing) close();
+    else open();
   });
   focus.addEventListener('click', release);
+  motion.addEventListener('change', refreshMotion);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !gallery.hidden) {
-      close();
+    if (event.key === 'Escape' && viewing) {
+      if (!release()) close();
       toggle.focus();
     }
   });
@@ -162,16 +219,19 @@ const winterGallery = (() => {
       image.alt = '';
       image.onload = () => {
         const index = photos.length;
-        photos.push(url);
         const card = document.createElement('button');
         card.type = 'button';
         card.dataset.photo = String(index);
+        const ratio = Math.max(.73, Math.min(1.42, image.naturalWidth / image.naturalHeight));
+        card.style.setProperty('--print-ratio', ratio * .87);
         card.setAttribute('aria-label', '放大第 ' + (index + 1) + ' 张照片');
-        card.style.setProperty('--entry-delay', Math.min(index, 9) * 44 + 'ms');
         card.append(image);
         list.append(card);
+        photos.push({ url, card });
         card.addEventListener('click', () => grab(card));
+        if (index === 0 && ready) started = performance.now();
         updateToggle();
+        if (!frame) refreshMotion();
         status.textContent = '已添加 ' + photos.length + ' 张本机照片。';
       };
       image.onerror = () => {
@@ -183,7 +243,7 @@ const winterGallery = (() => {
     input.value = '';
   });
   window.addEventListener('pagehide', event => {
-    if (!event.persisted) for (const url of photos) URL.revokeObjectURL(url);
+    if (!event.persisted) for (const { url } of photos) URL.revokeObjectURL(url);
   });
   return { open, close, aim, grab, release, setReady, hasAim: () => !!aimed, hasFocus: () => !!selected };
 })();

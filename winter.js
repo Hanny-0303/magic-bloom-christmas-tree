@@ -40,7 +40,7 @@ const hints = {
   bloom: ['看，松针正顺着纸板向外长。'],
   circle: ['按住鼠标，在画面任意位置轻轻挥过。', '伸一根手指，在摄像头前挥动或小幅画圈。'],
   lighting: ['金色光轨就快碰到星星了。'],
-  done: ['拖动画面转树，滚动缩放，照片图标可打开照片。', '一只手捏住拇指和食指，左右拖动转树。另一只手张开查看照片，对准照片后握拳放大。'],
+  done: ['拖动画面转树，滚动缩放，照片图标可打开照片。', '一只手捏住拇指和食指，左右拖动转树。另一只手张开选择飘落的照片，对准后握拳放大。'],
 };
 const stageIndex = { assemble: 0, star: 1, can: 2, bloom: 2, circle: 3, lighting: 3, done: 4 };
 
@@ -332,7 +332,7 @@ function gradeFir(image, target) {
       const luminance = .2126 * r + .7152 * g + .0722 * b;
       const across = col / target.width;
       const down = row / target.height;
-      const light = .91 + .11 * (1 - across) + .045 * down;
+      const light = 1.01 + .11 * (1 - across) + .045 * down;
       const sky = .048 + .097 * (1 - across) + down * .03;
       rgba[i] = mix(mix(luminance, r, .59) * light, 115, sky * .67);
       rgba[i + 1] = mix(mix(luminance, g, .71) * light, 135, sky * .80);

@@ -16,7 +16,8 @@ body { margin: 0; overflow: hidden; }
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: #203750 url('./winter-horizon.jpg') center / cover no-repeat;
+  background: radial-gradient(ellipse at 50% 45%, #05091913 26%, #0408178c 100%),
+    linear-gradient(#080f2533, #070e1d28), #203750 url('./winter-horizon.jpg') center / cover no-repeat;
   transform: scale(var(--snow-zoom, 1));
 }
 #scene {
@@ -29,6 +30,7 @@ body { margin: 0; overflow: hidden; }
 #scene[data-grabbed] { cursor: grabbing; }
 #scene[data-ready] { cursor: crosshair; }
 .controls {
+  z-index: 3;
   display: flex;
   gap: 7px;
   position: absolute;
@@ -132,56 +134,72 @@ body { margin: 0; overflow: hidden; }
 .eye-icon::after { content: ""; position: absolute; width: 5px; height: 5px; inset: 0; margin: auto; background: currentColor; border-radius: 50%; }
 #show-photos[aria-expanded="true"] { color: #ffe5a8; border-color: #f0d39894; }
 #photo-gallery { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-#photo-thumbnails {
-  position: absolute;
-  right: max(15px, env(safe-area-inset-right));
-  top: 50%;
-  transform: translateY(-36%);
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(24vw, 300px);
-  max-height: 48vh;
-  padding: 8px;
-  gap: 10px;
-  overflow: auto;
-  scrollbar-width: thin;
-  pointer-events: auto;
-}
+#photo-thumbnails { position: absolute; inset: 0; pointer-events: none; }
 #photo-gallery button {
-  display: block;
-  padding: 4px;
-  border: 1px solid #dac89f;
-  border-radius: 4px;
-  background: #eee5ce;
-  box-shadow: 0 7px 23px #09172599;
-  cursor: pointer;
-  pointer-events: auto;
+  border: 1px solid #e8deca;
+  border-radius: 2px;
+  background: #f9f2e5;
+  box-shadow: 0 12px 24px #08152670;
 }
-#photo-thumbnails button { aspect-ratio: 1.2; min-width: 0; transition: transform .16s ease, box-shadow .16s ease; }
-#photo-thumbnails button:is(:hover,:focus-visible,[data-aimed]) { transform: scale(1.05); box-shadow: 0 0 19px 2px #ffd98fb0; outline: 1px solid #fff2c0; }
-#photo-thumbnails img { display: block; width: 100%; height: 100%; object-fit: contain; background: #223342; }
+#photo-thumbnails button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: clamp(49px, 10vw, 108px);
+  aspect-ratio: var(--print-ratio, .87);
+  padding: 5px 5px 14px;
+  opacity: .88;
+  pointer-events: none;
+  transition: opacity .18s ease, box-shadow .18s ease;
+  will-change: transform;
+}
+#photo-gallery[data-viewing] #photo-thumbnails button { cursor: pointer; pointer-events: auto; }
+#photo-gallery[data-viewing] #photo-thumbnails button:is(:hover,:focus-visible,[data-aimed]) {
+  z-index: 1;
+  opacity: 1;
+  box-shadow: 0 0 17px 2px #ffe3a7ba, 0 8px 24px #08152690;
+  outline: 1px solid #fff4ce;
+}
+#photo-thumbnails img { display: block; width: 100%; height: 100%; object-fit: cover; background: #f9f2e5; pointer-events: none; }
+#photo-thumbnails button[data-in-flight] { visibility: hidden; }
+#photo-gallery:has(#viewed-photo:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, #08102924, transparent 72%);
+}
 #photo-gallery #viewed-photo {
   position: absolute;
+  z-index: 2;
   inset: 0;
   margin: auto;
   width: max-content;
   height: max-content;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  box-shadow: none;
+  max-width: 88vw;
+  padding: clamp(8px, 1.5vw, 18px);
+  padding-bottom: clamp(23px, 4vw, 52px);
+  box-shadow: 0 17px 60px #071222ab;
+  pointer-events: auto;
+  cursor: pointer;
 }
-#viewed-photo img { display: block; width: auto; height: auto; max-width: min(81vw, 720px); max-height: 73vh; object-fit: contain; transform-origin: top left; border-radius: 6px; box-shadow: 0 10px 48px #081827b5; }
-#photo-thumbnails button[data-in-flight] img { visibility: hidden; }
-@media (prefers-reduced-motion: no-preference) {
-  #photo-gallery:not([hidden]) #photo-thumbnails button { animation: photo-arrival .38s ease-out var(--entry-delay, 0ms) backwards; }
+#viewed-photo img {
+  display: block;
+  width: min(74vw, 580px, calc(63vh * var(--photo-ratio, 1)));
+  height: auto;
+  aspect-ratio: var(--photo-ratio, 1);
+  object-fit: contain;
 }
-@keyframes photo-arrival {
-  from { opacity: 0; translate: 14px 7px; }
-  to { opacity: 1; translate: 0; }
+@media (prefers-reduced-motion: reduce) {
+  #photo-thumbnails {
+    inset: auto 12px 68px auto;
+    width: min(31vw, 244px);
+    max-height: 47vh;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    overflow: auto;
+  }
+  #photo-gallery[data-viewing] #photo-thumbnails { pointer-events: auto; }
+  #photo-thumbnails button { position: relative; width: 100%; transition: none; }
 }
-@media (max-width: 680px) and (orientation: portrait) {
-  #photo-thumbnails { top: auto; bottom: 65px; transform: none; width: min(50vw, 240px); max-height: 28vh; }
-}
-@media (prefers-reduced-motion: reduce) { #photo-thumbnails button { transition: none; } }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

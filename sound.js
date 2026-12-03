@@ -6,7 +6,11 @@ const winterAudio = (() => {
   const fileInput = document.querySelector('#music-file');
   const musicStatus = document.querySelector('#music-status');
   const music = document.querySelector('#background-music');
-  music.volume = .63;
+  const musicLevel = .47;
+  let musicGain;
+  let duckedForWater = false;
+  let starUntil = 0;
+  let restoreMusic;
   let musicURL;
   let selectedMusic = null;
   let database;
@@ -59,7 +63,7 @@ const winterAudio = (() => {
   }
 
   function playMusic() {
-    if (!enabled || !musicURL || !music.paused) return;
+    if (!enabled || !music.paused) return;
     music.play().catch(() => {
       musicStatus.textContent = '互动后可播放所选配乐。';
     });
@@ -102,30 +106,48 @@ const winterAudio = (() => {
   // If audible autoplay is blocked, retry within a real first gesture.
   function unlockMusic(event) {
     if (event.target instanceof Node && button.contains(event.target)) return;
-    playMusic();
+    void start();
   }
   document.addEventListener('pointerup', unlockMusic, { passive: true });
   document.addEventListener('keydown', unlockMusic);
 
+  function blendMusic(seconds = .30) {
+    const level = duckedForWater || performance.now() < starUntil ? musicLevel * .48 : musicLevel;
+    if (musicGain) musicGain.gain.setTargetAtTime(level, context.currentTime, seconds);
+    else music.volume = level;
+  }
+
   async function start() {
     if (!enabled) return;
-    playMusic();
     try {
       const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) return;
-      if (!context) {
+      if (Audio && !context) {
         context = new Audio();
         master = context.createGain();
         master.gain.value = .58;
         master.connect(context.destination);
+        const source = context.createMediaElementSource(music);
+        musicGain = context.createGain();
+        musicGain.gain.value = 0;
+        source.connect(musicGain).connect(context.destination);
+        blendMusic();
       }
-      await context.resume();
+      const resuming = context?.state === 'suspended' ? context.resume() : null;
+      playMusic();
+      await resuming;
     } catch {
-      // A browser can defer audio until the next user interaction.
+      blendMusic();
+      playMusic();
     }
   }
 
   function effect(name) {
+    if (enabled && name === 'star') {
+      starUntil = performance.now() + 1800;
+      blendMusic(.08);
+      clearTimeout(restoreMusic);
+      restoreMusic = setTimeout(() => blendMusic(), 1850);
+    }
     if (!enabled || context?.state !== 'running') return;
     const now = context.currentTime + .012;
     if (name === 'snap') {
@@ -189,6 +211,11 @@ const winterAudio = (() => {
   }
 
   function water(active) {
+    const duck = active && enabled;
+    if (duck !== duckedForWater) {
+      duckedForWater = duck;
+      blendMusic(duck ? .10 : .34);
+    }
     if (!context || context.state !== 'running') return;
     const now = context.currentTime;
     if (active && enabled && !waterSource) {
