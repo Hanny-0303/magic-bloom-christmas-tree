@@ -17,8 +17,10 @@ const winterGallery = (() => {
   let frame = 0;
   let aimed = null;
   let candidate = null;
-  let candidateSince = 0;
-  let aimedUntil = 0;
+  let dwell = 0;
+  let lastAimFrame = 0;
+  let lastOnTarget = 0;
+  let gestureFocus = false;
   let selected = null;
   let flight = null;
   let returning = false;
@@ -40,7 +42,10 @@ const winterGallery = (() => {
     const seed = 1 + (index * 37 % 97) / 97;
     const fall = 10300 + (index * 1537 % 4800);
     const cycle = Math.max(15900, photos.length * 1850);
-    const time = (now - started + cycle - index * 1850 % cycle) % cycle + 720;
+    const elapsed = now - started + cycle - index * 1850 % cycle;
+    const pass = Math.floor(elapsed / cycle);
+    const time = (elapsed % cycle + cycle) % cycle + 720;
+    const variation = (index * 37 + pass * 61) % 101 / 100;
     const progress = time / fall;
     const phase = progress * Math.PI * 2;
     const breeze = Math.min(width * .067, 65);
@@ -49,7 +54,7 @@ const winterGallery = (() => {
       x: width * .5 + side * lane + breeze * (.64 * Math.sin(phase * 1.2 + seed) + .34 * Math.sin(phase * 2.7 + seed * 3)),
       y: -76 + (height + 166) * progress + Math.sin(phase * 1.55 + seed) * 20,
       angle: 13 * Math.sin(phase * 1.42 + seed) + 5.5 * Math.sin(phase * 2.6 - seed),
-      scale: (.78 + (index % 4) * .075) * (1 + .08 * Math.sin(phase * 2 + seed)),
+      scale: (.65 + .46 * variation) * (1 + .07 * Math.sin(phase * 2 + seed)),
       flutter: 33 * Math.sin(phase * 2.1 + seed * 1.7),
       visible: progress <= 1,
     };
@@ -87,6 +92,7 @@ const winterGallery = (() => {
     selected?.removeAttribute('data-in-flight');
     selected = null;
     returning = false;
+    gestureFocus = false;
     focus.hidden = true;
     enlarged.removeAttribute('src');
   }
@@ -94,14 +100,14 @@ const winterGallery = (() => {
   function highlight(card) {
     if (card === aimed) return;
     aimed?.removeAttribute('data-aimed');
+    aimed?.style.removeProperty('--dwell');
     aimed = card;
     aimed?.setAttribute('data-aimed', '');
   }
 
   function close() {
     viewing = false;
-    candidate = null;
-    highlight(null);
+    clearAim();
     clearFocus();
     updateToggle();
   }
@@ -113,18 +119,55 @@ const winterGallery = (() => {
     return true;
   }
 
-  function aim(point, now = performance.now()) {
-    if (!point || !viewing || selected) return;
-    const card = document.elementFromPoint(point.x, point.y)?.closest('button[data-photo]');
-    const next = card && list.contains(card) ? card : null;
-    if (next !== candidate) {
-      candidate = next;
-      candidateSince = now;
+  function clearAim() {
+    candidate = null;
+    dwell = lastAimFrame = lastOnTarget = 0;
+    highlight(null);
+  }
+
+  function nearestPhoto(point) {
+    let target = null;
+    let closest = Infinity;
+    for (const { card } of photos) {
+      if (card.hidden || card === selected) continue;
+      const box = card.getBoundingClientRect();
+      if (!box.width || box.bottom < 0 || box.top > innerHeight) continue;
+      const gapX = Math.max(box.left - point.x, point.x - box.right, 0);
+      const gapY = Math.max(box.top - point.y, point.y - box.bottom, 0);
+      const gap = Math.hypot(gapX, gapY);
+      const tolerance = Math.min(18, Math.max(7, Math.min(box.width, box.height) * .18));
+      if (gap > tolerance) continue;
+      const center = Math.hypot(point.x - box.left - box.width / 2, point.y - box.top - box.height / 2);
+      const score = center + gap * 1.5;
+      if (score < closest) {
+        closest = score;
+        target = card;
+      }
     }
-    if (next && (next === aimed || now - candidateSince >= 45)) {
-      highlight(next);
-      aimedUntil = now + 220;
-    } else if (now > aimedUntil) highlight(null);
+    return target;
+  }
+
+  function aim(point, now = performance.now()) {
+    if (!point || gallery.hidden || selected) return;
+    const next = nearestPhoto(point);
+    const step = lastAimFrame ? Math.max(0, Math.min(65, now - lastAimFrame)) : 0;
+    lastAimFrame = now;
+    if (!next) {
+      if (now - lastOnTarget > 110) clearAim();
+      return;
+    }
+    if (candidate !== next) dwell = 0;
+    else if (now - lastOnTarget <= 100) dwell += step;
+    candidate = next;
+    lastOnTarget = now;
+    highlight(next);
+    next.style.setProperty('--dwell', Math.min(1, dwell / 520));
+    if (dwell >= 520) grab(next, true);
+  }
+
+  function endPointing() {
+    clearAim();
+    if (gestureFocus) release();
   }
 
   function fly(from, to, duration, onfinish) {
@@ -165,19 +208,17 @@ const winterGallery = (() => {
     return true;
   }
 
-  function grab(card) {
-    if (!card && performance.now() > aimedUntil + 180) return false;
-    card ??= aimed;
-    if (!card || !viewing || selected) return false;
+  function grab(card, withGesture = false) {
+    if (!card || (!viewing && !withGesture) || gallery.hidden || selected) return false;
     const box = card.getBoundingClientRect();
     selected = card;
+    gestureFocus = withGesture;
     const thumb = card.querySelector('img');
     enlarged.src = thumb.src;
     enlarged.style.setProperty('--photo-ratio', thumb.naturalWidth / thumb.naturalHeight);
     focus.hidden = false;
     card.setAttribute('data-in-flight', '');
-    highlight(null);
-    candidate = null;
+    clearAim();
     const large = focus.getBoundingClientRect();
     const p = position(Number(card.dataset.photo), performance.now());
     fly({ transform: transform(box.left + box.width / 2 - large.left - large.width / 2,
@@ -205,7 +246,7 @@ const winterGallery = (() => {
   focus.addEventListener('click', release);
   motion.addEventListener('change', refreshMotion);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && viewing) {
+    if (event.key === 'Escape' && (viewing || selected)) {
       if (!release()) close();
       toggle.focus();
     }
@@ -245,5 +286,5 @@ const winterGallery = (() => {
   window.addEventListener('pagehide', event => {
     if (!event.persisted) for (const { url } of photos) URL.revokeObjectURL(url);
   });
-  return { open, close, aim, grab, release, setReady, hasAim: () => !!aimed, hasFocus: () => !!selected };
+  return { close, aim, endPointing, setReady, hasPhotos: () => photos.length > 0 };
 })();

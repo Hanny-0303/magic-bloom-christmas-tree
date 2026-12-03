@@ -40,7 +40,7 @@ const hints = {
   bloom: ['看，松针正顺着纸板向外长。'],
   circle: ['按住鼠标，在画面任意位置轻轻挥过。', '伸一根手指，在摄像头前挥动或小幅画圈。'],
   lighting: ['金色光轨就快碰到星星了。'],
-  done: ['拖动画面转树，滚动缩放，照片图标可打开照片。', '一只手捏住拇指和食指，左右拖动转树。另一只手张开选择飘落的照片，对准后握拳放大。'],
+  done: ['拖动画面转树，滚动缩放，照片图标可打开照片。', '捏住左右拖动可转树。张开手拉近，握拳复位。另一只手伸出食指，对准相片停留半秒可放大。'],
 };
 const stageIndex = { assemble: 0, star: 1, can: 2, bloom: 2, circle: 3, lighting: 3, done: 4 };
 
@@ -74,12 +74,10 @@ let snowZoom = '1.000';
 let previousTurn = null;
 let pinchDrag = null;
 let turnHand = null;
-let photoPalmStart = 0;
 let photoHand = null;
+let zoomHand = null;
 let photoLastSeen = 0;
-let photoHandOpen = false;
-let photoHandClosed = false;
-let photoOpenedByHand = false;
+let photoCursor = null;
 
 const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -177,6 +175,62 @@ const props = Object.fromEntries(
     return [name, image];
   })
 );
+
+const fallingProps = [
+  ['gingerbread-man', 63, 12500], ['brass-bell', 51, 10800], ['pinecone', 43, 12500],
+  ['stocking', 61, 13500], ['gingerbread-house', 68, 11200], ['wooden-fir', 55, 12400],
+  ['holly', 46, 15500], ['snow-globe', 65, 11000], ['snowman', 62, 12000],
+  ['nutcracker', 62, 12200], ['snowflake', 43, 15100], ['gift-box', 61, 11200],
+  ['reindeer', 64, 12500],
+].map(([name, size, duration]) => {
+  const image = new Image();
+  image.src = './props/miniatures/' + name + '.webp';
+  return { image, size, duration };
+});
+const propCadence = 1850;
+const propCycle = fallingProps.length * propCadence;
+
+function floatingPropPose(item, index, elapsed) {
+  const offset = elapsed - index * propCadence + 4200;
+  if (offset < 0) return null;
+  const pass = Math.floor(offset / propCycle);
+  const time = offset % propCycle;
+  if (time >= item.duration) return null;
+  const progress = time / item.duration;
+  const phase = progress * tau + index * 1.71;
+  const side = (index + pass) % 2 ? 1 : -1;
+  const lane = .295 + (index * 7 % 5) * .018;
+  const breeze = Math.min(50, view.w * .06);
+  const ratio = (index * 31 + pass * 59) % 101 / 100;
+  const size = item.size * (.66 + .59 * ratio) * Math.min(1, view.w / 700);
+  return {
+    x: view.x + view.w * (.5 + side * lane) + breeze * (Math.sin(phase) + .28 * Math.sin(phase * 2.7)),
+    y: view.y - 57 + progress * (view.h + 120) + 16 * Math.sin(phase * 1.3),
+    angle: .24 * Math.sin(phase * 1.5) + .09 * Math.sin(phase * 3),
+    widthScale: .88 + .12 * Math.sin(phase * 2 + index),
+    opacity: (.69 + ratio * .25) * smooth(clamp(progress * 9)) * smooth(clamp((1 - progress) * 9)),
+    size,
+  };
+}
+
+function drawFloatingProps(now) {
+  if (stage !== 'done') return;
+  const elapsed = motion.matches ? 8000 : now - lightingStart - magicDuration;
+  fallingProps.forEach((item, index) => {
+    if (!item.image.naturalWidth) return;
+    const p = floatingPropPose(item, index, elapsed);
+    if (!p) return;
+    const aspect = item.image.naturalWidth / item.image.naturalHeight;
+    const w = p.size * Math.min(1, aspect) * p.widthScale;
+    const h = p.size / Math.max(1, aspect);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.angle);
+    ctx.globalAlpha = p.opacity * smooth(clamp(elapsed / 850));
+    ctx.drawImage(item.image, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  });
+}
 
 function prop(name, x, y, w, h) {
   const image = props[name];
@@ -1231,11 +1285,10 @@ cameraButton.addEventListener('click', async () => {
 });
 
 function resetCompletedHands() {
-  if (photoOpenedByHand) winterGallery.close();
+  winterGallery.endPointing();
   previousTurn = null;
-  pinchDrag = turnHand = photoHand = null;
-  photoPalmStart = photoLastSeen = 0;
-  photoHandOpen = photoHandClosed = photoOpenedByHand = false;
+  pinchDrag = turnHand = photoHand = zoomHand = photoCursor = null;
+  photoLastSeen = 0;
 }
 
 function dragTree(point) {
@@ -1281,7 +1334,8 @@ function finalPose(landmarks, identity) {
   const spread = smooth(clamp((span / size - .36) / 1.15));
   const openness = .65 * reach.reduce((sum, value) => sum + value, 0) / 4 + .35 * spread;
   return {
-    landmarks, identity, wrist, palm, openness,
+    landmarks, identity, wrist, index, openness,
+    point: extended[0] && digits === 1,
     pinch: { x: (thumb.x + index.x) / 2, y: (thumb.y + index.y) / 2 },
     pinchRatio: distance(index, thumb) / size,
     pinchShape: distance(index, palm) > size * .50 && distance(thumb, palm) > size * .45,
@@ -1299,84 +1353,69 @@ function completedPoint(point) {
 function sameHand(poses, anchor) {
   if (!anchor) return null;
   const distance = pose => Math.hypot(anchor.wrist.x - pose.wrist.x, anchor.wrist.y - pose.wrist.y);
-  return poses.filter(pose => distance(pose) < .30)
-    .sort((first, second) => distance(first) - distance(second)
-      + ((first.identity !== anchor.identity) - (second.identity !== anchor.identity)) * .065)[0] ?? null;
+  const nearby = poses.filter(pose => distance(pose) < .30);
+  return nearby.find(pose => anchor.identity && pose.identity === anchor.identity)
+    ?? nearby.filter(pose => !anchor.identity || !pose.identity)
+      .sort((first, second) => distance(first) - distance(second))[0] ?? null;
 }
 
 function updateCompletedHands(hands, handedness, now) {
   const poses = hands.map((landmarks, index) => finalPose(landmarks, handedness[index]?.[0]?.categoryName));
   const continuingTurn = sameHand(poses, turnHand);
-  const continuingViewer = sameHand(poses.filter(pose => pose !== continuingTurn), photoHand);
+  const continuingPhoto = sameHand(poses, photoHand);
   const pinched = (pose, held = false) => pose?.pinchShape && pose.pinchRatio < (held ? .58 : .38);
-  const turner = pinched(continuingTurn, !!pinchDrag) ? continuingTurn
-    : poses.find(pose => pose !== continuingViewer && pinched(pose))
-      ?? (poses.length === 1 && !winterGallery.hasAim() && !winterGallery.hasFocus()
-        && pinched(continuingViewer) ? continuingViewer : null);
-  const other = poses.find(pose => pose !== (turner ?? continuingTurn) && !pinched(pose));
-  const viewer = (continuingViewer !== turner ? continuingViewer : null) ?? other
-    ?? (continuingTurn?.open && !turner ? continuingTurn : null);
-  drawHandOverlay(turner?.landmarks ?? viewer?.landmarks, turner ? [4, 8] : []);
-  if (turner && viewer) drawHandOverlay(viewer.landmarks, [4, 8, 12, 16, 20], false);
+
+  const canTurn = pose => !photoCursor || pose !== continuingPhoto;
+  const turner = pinched(continuingTurn, !!pinchDrag) && canTurn(continuingTurn)
+    ? continuingTurn : poses.find(pose => canTurn(pose) && pinched(pose));
+  const available = poses.filter(pose => pose !== turner);
+  const isPointing = pose => pose?.point && !pinched(pose);
+  const pointing = winterGallery.hasPhotos()
+    ? (isPointing(continuingPhoto) && continuingPhoto !== turner
+      ? continuingPhoto : !photoCursor ? available.find(isPointing) : null)
+    : null;
 
   if (pointerId === null && turner) {
     if (turner !== continuingTurn) pinchDrag = null;
     turnWithPinch(completedPoint(turner.pinch), now);
-    turnHand = turner;
-  } else {
-    pinchDrag = null;
-    turnHand = continuingTurn !== viewer ? continuingTurn : null;
-  }
-  if (!viewer) {
-    hand = turner ? completedPoint(turner.pinch) : null;
-    if (photoLastSeen && now - photoLastSeen > 780 && pointerId === null) {
-      if (photoOpenedByHand) winterGallery.close();
-      photoHand = null;
-      photoPalmStart = 0;
-      photoHandOpen = photoHandClosed = photoOpenedByHand = false;
-      photoLastSeen = 0;
-    }
-    return;
-  }
-  if (viewer !== continuingViewer) {
-    photoPalmStart = 0;
-    photoHandOpen = photoHandClosed = false;
-  }
-  photoHand = viewer;
-  photoLastSeen = now;
-  const target = completedPoint({ x: viewer.palm.x, y: (viewer.palm.y + viewer.wrist.y) / 2 });
-  hand = hand && viewer === continuingViewer
-    ? { x: mix(hand.x, target.x, .65), y: mix(hand.y, target.y, .65) } : target;
-  if (pointerId !== null) return;
+  } else pinchDrag = null;
+  turnHand = turner ?? null;
 
-  if (viewer.open) {
-    if (photoHandClosed) {
-      winterGallery.release();
-      photoHandClosed = false;
+  if (pointing) {
+    photoLastSeen = now;
+    photoHand = pointing;
+    const target = completedPoint(pointing.index);
+    photoCursor = photoCursor && pointing === continuingPhoto
+      ? { x: mix(photoCursor.x, target.x, .71), y: mix(photoCursor.y, target.y, .71) } : target;
+    if (pointerId === null) {
+      const rect = canvas.getBoundingClientRect();
+      winterGallery.aim({ x: rect.left + (photoCursor.x - view.x) * view.scale,
+        y: rect.top + (photoCursor.y - view.y) * view.scale }, now);
     }
-    if (!photoPalmStart) photoPalmStart = now;
-    if (now - photoPalmStart > 330 && !photoHandOpen) {
-      photoOpenedByHand = winterGallery.open() || photoOpenedByHand;
-      photoHandOpen = true;
-    }
-    const rect = canvas.getBoundingClientRect();
-    winterGallery.aim({ x: rect.left + (hand.x - view.x) * view.scale, y: rect.top + (hand.y - view.y) * view.scale }, now);
-  } else {
-    photoPalmStart = 0;
-    if (viewer.fist && !photoHandClosed) {
-      photoHandClosed = true;
-      if (winterGallery.grab()) return;
-      photoHandOpen = false;
-      if (!winterGallery.hasFocus()) {
-        if (photoOpenedByHand) winterGallery.close();
-        photoOpenedByHand = false;
-        targetZoom = 1;
-      }
-    }
+  } else if (photoCursor && now - photoLastSeen > 170) {
+    winterGallery.endPointing();
+    photoCursor = null;
   }
-  if (!photoHandClosed && !winterGallery.hasFocus() && (viewer.open || !winterGallery.hasAim())) {
-    targetZoom = 1 + .37 * smooth(clamp((viewer.openness - .16) / .78));
+  if (!pointing && !photoCursor && (!continuingPhoto || continuingPhoto.open || continuingPhoto === turner)) {
+    photoHand = null;
   }
+
+  // Keep a briefly retracted pointing hand out of zoom while it puts a photo back.
+  const zoomCandidates = available.filter(pose => pose !== pointing && (!photoHand || pose !== continuingPhoto)
+    && !pinched(pose) && !pose.point);
+  const zoomer = sameHand(zoomCandidates, zoomHand)
+    ?? zoomCandidates.find(pose => pose.open || pose.fist);
+  zoomHand = zoomer ?? null;
+  if (pointerId === null && zoomer) {
+    targetZoom = zoomer.fist ? 1 : 1 + .37 * smooth(clamp((zoomer.openness - .16) / .78));
+  }
+
+  const display = poses.map(pose => ({ pose, tips: pose === turner ? [4, 8]
+    : pose === pointing ? [8] : pose === zoomer ? [4, 8, 12, 16, 20] : [] }));
+  if (!display.length) drawHandOverlay(null);
+  for (const [index, { pose, tips }] of display.entries()) drawHandOverlay(pose.landmarks, tips, index === 0);
+  handPinched = !!turner && !pointing;
+  hand = pointing ? photoCursor : turner ? completedPoint(turner.pinch) : null;
 }
 
 function readHand(now) {
@@ -1511,6 +1550,7 @@ function drawScene(now) {
   if (target) drawWater(now, target);
   else if (grabbed) drawLoosePart(grabbed, grabbed.x, grabbed.y, now);
   if (parkedCan && !target && parkedCan.source === 'camera-tilt') drawCan(parkedCan.x + 40, parkedCan.y - 30);
+  drawFloatingProps(now);
   drawSnow(now / 1000, true);
   if (hand && pointerId === null) {
     ctx.beginPath();
