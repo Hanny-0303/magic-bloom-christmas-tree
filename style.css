@@ -132,7 +132,28 @@ body { margin: 0; overflow: hidden; }
 .photo-icon::after { content: ""; position: absolute; bottom: -1px; left: 0; width: 15px; height: 7px; background: currentColor; clip-path: polygon(0 100%, 38% 0, 67% 67%, 82% 29%, 100% 100%); }
 .eye-icon { width: 16px; height: 12px; border: 1.4px solid currentColor; border-radius: 75% 30%; transform: rotate(45deg); position: relative; }
 .eye-icon::after { content: ""; position: absolute; width: 5px; height: 5px; inset: 0; margin: auto; background: currentColor; border-radius: 50%; }
-#show-photos[aria-expanded="true"] { color: #ffe5a8; border-color: #f0d39894; }
+#show-photos[aria-expanded="true"],
+#show-photos[aria-expanded="true"]:hover {
+  color: #211a16;
+  background: #f3d791;
+  border-color: #fff2bf;
+  box-shadow: 0 0 16px #f3d79170;
+}
+#scene[data-gallery-viewing] { cursor: crosshair; }
+#scene[data-gallery-target] { cursor: pointer; }
+#gallery-mode-status {
+  position: absolute;
+  z-index: 3;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px);
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid #ffe5a866;
+  border-radius: 8px;
+  background: #102131ef;
+  color: #ffeac0;
+  font: .78rem/1.45 system-ui, sans-serif;
+}
 #photo-gallery { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 #photo-thumbnails { position: absolute; inset: 0; pointer-events: none; }
 #photos-behind-tree {

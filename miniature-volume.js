@@ -33,7 +33,11 @@ const miniatureVolume = (() => {
           surface = material;
         }`],
       [gl.FRAGMENT_SHADER, `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
         uniform sampler2D photo;
         varying vec3 point, facing, raw;
         varying vec2 texturePoint;
@@ -53,30 +57,39 @@ const miniatureVolume = (() => {
           if (surface > .5 && surface < 1.5) {
             bool ribbon = abs(raw.x) < .095 || abs(raw.z) < .09;
             base = ribbon ? vec3(.43,.135,.151) : vec3(.155,.225,.169);
-            base *= 1. + grain * (ribbon ? .115 : .075);
+            base *= 1. + grain * (ribbon ? .09 : .052);
+            float selvage = max(1. - smoothstep(.004,.012,abs(abs(raw.x)-.087)),
+              1. - smoothstep(.004,.012,abs(abs(raw.z)-.083)));
+            if (ribbon) base = mix(base, vec3(.49,.31,.16), selvage * .44);
             shine *= ribbon ? .3 : .13;
           } else if (surface > 6.5) {
             base = vec3(.31,.142,.17) * (1. + grain * .11);
             shine *= .28;
           } else if (surface > 5.5) {
             base = mix(vec3(.29,.36,.47), texel.rgb, texel.a);
-            shine *= .70;
+            base = mix(base, vec3(.48,.57,.68), rim * .18);
+            shine *= .58;
           } else if (surface > 3.5) {
-            base = surface > 4.5 ? vec3(.67,.59,.48) : vec3(.305,.185,.112);
-            base *= 1. + grain * .18;
-            shine *= surface > 4.5 ? .19 : .09;
+            float fibers = sin(raw.y * 205. + sin(raw.z * 39.) * 2.) * sin(raw.x * 135. - raw.z * 51.);
+            float mottled = sin(raw.y * 38. + raw.z * 17.) * sin(raw.x * 32. + raw.z * 28.);
+            base = vec3(.406,.266,.172) * (1. + fibers * .115 + mottled * .14);
+            if (surface > 4.5) {
+              float crystals = smoothstep(.03,.68,grain + mottled * .24);
+              base = mix(base, vec3(.73,.69,.62), .23 + crystals * .64);
+            }
+            shine *= surface > 4.5 ? .22 : .071;
           } else if (surface > 1.5) {
             base = surface > 2.5 ? vec3(.31,.207,.102) : vec3(.59,.435,.247);
-            base *= 1. + grain * .09;
+            base *= 1. + grain * .055;
             if (surface < 2.5) {
               float patina = sin(raw.x * 25. + raw.z * 13.) * sin(raw.y * 32. - raw.z * 17.);
-              base *= 1. + patina * .12;
+              base *= 1. + patina * .085;
             }
             shine *= surface > 2.5 ? .43 : 1.;
           } else {
-            shine *= .065;
+            shine *= .062;
           }
-          vec3 color = base * (.63 + .47 * lit)
+          vec3 color = base * (.67 + .42 * lit)
             + base * vec3(.16,.20,.29) * rim
             + shine * vec3(.73,.54,.28) * .49;
           gl_FragColor = vec4(color, surface < .5 ? texel.a : 1.);
@@ -104,7 +117,7 @@ const miniatureVolume = (() => {
     .map(([name, size, offset]) => [gl.getAttribLocation(program, name), size, offset]);
   const meshes = new WeakMap();
   const sample = document.createElement('canvas');
-  const cells = 36;
+  const cells = 44;
   sample.width = sample.height = cells + 1;
   const ink = sample.getContext('2d', { willReadFrequently: true });
 
@@ -133,31 +146,50 @@ const miniatureVolume = (() => {
   }
 
   function box(out, x, top, z, w, h, d, material) {
-    const a = [x - w / 2, top, z - d / 2];
-    const b = [x + w / 2, top, z - d / 2];
-    const c = [x + w / 2, top + h, z - d / 2];
-    const e = [x - w / 2, top + h, z - d / 2];
-    const front = p => [p[0], p[1], p[2] + d];
-    const [fa, fb, fc, fe] = [a, b, c, e].map(front);
-    quad(out, a, b, c, e, [0, 0, -1], material);
-    quad(out, fa, fb, fc, fe, [0, 0, 1], material);
-    quad(out, a, b, fb, fa, [0, -1, 0], material);
-    quad(out, e, c, fc, fe, [0, 1, 0], material);
-    quad(out, a, e, fe, fa, [-1, 0, 0], material);
-    quad(out, b, c, fc, fb, [1, 0, 0], material);
+    const bevel = Math.min(.025, h * .20);
+    const profile = [[top, bevel], [top + bevel, 0], [top + h - bevel, 0], [top + h, bevel]];
+    const ring = ([y, inset]) => {
+      const hw = w / 2 - inset, hd = d / 2 - inset;
+      return [[-hw + bevel,-hd],[hw - bevel,-hd],[hw,-hd + bevel],[hw,hd - bevel],
+        [hw - bevel,hd],[-hw + bevel,hd],[-hw,hd - bevel],[-hw,-hd + bevel]]
+        .map(([px, pz]) => [x + px, y, z + pz]);
+    };
+    const rings = profile.map(ring);
+    for (let i = 0; i < 8; i += 1) {
+      const next = (i + 1) % 8;
+      triangle(out, [x,top,z], rings[0][i], rings[0][next], [0,-1,0], material);
+      triangle(out, [x,top+h,z], rings[3][i], rings[3][next], [0,1,0], material);
+      for (let row = 0; row < rings.length - 1; row += 1) {
+        quad(out, rings[row][i], rings[row+1][i], rings[row+1][next], rings[row][next], null, material);
+      }
+    }
+  }
+
+  function unitNormal(a, b, c) {
+    const n = [a, b, c];
+    const length = Math.hypot(a, b, c) || 1;
+    return n.map(value => value / length);
   }
 
   function revolve(out, profile, material) {
+    const columns = 48;
+    const step = 2 * Math.PI / columns;
     const pointAt = ([y, r], angle) => [Math.cos(angle) * r, y, Math.sin(angle) * r];
+    const slopes = profile.slice(0, -1).map(([y, r], row) =>
+      unitNormal(profile[row + 1][0] - y, r - profile[row + 1][1], 0));
+    const blend = (current, neighbor) => {
+      if (!neighbor || current[0] * neighbor[0] + current[1] * neighbor[1] < .64) return current;
+      return unitNormal(current[0] + neighbor[0], current[1] + neighbor[1], 0);
+    };
     for (let row = 0; row < profile.length - 1; row += 1) {
-      for (let column = 0; column < 36; column += 1) {
-        const a = column * Math.PI / 18;
-        const b = a + Math.PI / 18;
-        const [y, r] = profile[row], [nextY, nextR] = profile[row + 1];
-        const normal = angle => [(nextY - y) * Math.cos(angle), r - nextR, (nextY - y) * Math.sin(angle)];
+      const from = blend(slopes[row], slopes[row - 1]);
+      const to = blend(slopes[row], slopes[row + 1]);
+      const normal = ([radial, vertical], angle) => [radial * Math.cos(angle), vertical, radial * Math.sin(angle)];
+      for (let column = 0; column < columns; column += 1) {
+        const a = column * step, b = a + step;
         quad(out, pointAt(profile[row], a), pointAt(profile[row + 1], a),
           pointAt(profile[row + 1], b), pointAt(profile[row], b),
-          [normal(a), normal(a), normal(b), normal(b)], material);
+          [normal(from,a), normal(to,a), normal(to,b), normal(from,b)], material);
       }
     }
   }
@@ -206,30 +238,41 @@ const miniatureVolume = (() => {
   }
 
   function pinecone(out) {
-    const outline = [[-.50,.08],[-.39,.19],[-.25,.31],[-.09,.39],[.08,.44],
-      [.24,.43],[.39,.34],[.50,.20],[.55,.03]];
-    revolve(out, outline.map(([y, r]) => [y, r * .79]), 4);
+    const outline = [[-.53,.055],[-.46,.13],[-.37,.205],[-.27,.28],[-.16,.35],
+      [-.035,.40],[.085,.43],[.20,.43],[.31,.40],[.405,.34],[.49,.24],[.55,.10],[.565,.02]];
+    revolve(out, outline.map(([y, r]) => [y, r * .74]), 4);
     for (let row = 0; row < outline.length - 1; row += 1) {
-      const [y, radius] = outline[row];
-      const count = Math.max(4, Math.round(radius * 25));
+      const [height, radius] = outline[row];
+      const count = Math.max(5, Math.round(radius * 30));
       for (let index = 0; index < count; index += 1) {
-        const theta = (index + row * .43) * Math.PI * 2 / count;
+        const seed = row * 3.33 + index * 6.871;
+        const theta = (index + row * .47 + .083 * Math.sin(seed)) * Math.PI * 2 / count;
         const cs = Math.cos(theta), sn = Math.sin(theta);
-        const width = (Math.PI * 2 * radius / count) * .53;
-        const length = .20 + .044 * Math.sin(row * .49 + index);
-        const scaleAt = (v, u) => {
-          const spread = Math.sin(Math.PI * (v * .87 + .04)) ** .67 * width * u;
-          const curve = radius * (.75 + .25 * v) + .075 * Math.sin(v * Math.PI / 2) * (1 - .42 * u * u);
-          const py = y + .123 - v * length + .053 * v * v * u * u;
-          return [cs * curve - sn * spread, py, sn * curve + cs * spread];
+        const width = Math.PI * radius / count * (1.21 + .15 * Math.sin(seed * 1.72));
+        const length = .148 + radius * .27 + .025 * Math.sin(seed * 2.4);
+        const reach = .071 + .017 * Math.cos(seed * .49);
+        const point = (u, v) => {
+          const spread = u * width * Math.sin(Math.PI * (.11 + v * .83)) ** .66;
+          const edge = u * u;
+          const radial = radius * (.69 + .24 * v) + reach * Math.sin(v * Math.PI * .74) * (1 - .29 * edge);
+          const y = height + length * (.54 - v) + .041 * edge * v * v - .018 * Math.sin(v * Math.PI);
+          return [cs * radial - sn * spread, y, sn * radial + cs * spread];
         };
-        for (let ring = 0; ring < 4; ring += 1) {
-          for (let slice = 0; slice < 6; slice += 1) {
-            const v = ring / 4, next = (ring + 1) / 4;
-            const u = slice / 3 - 1, edge = (slice + 1) / 3 - 1;
-            const frost = ring === 3 && row > 0 && (index + row) % 3 !== 0;
-            quad(out, scaleAt(v, u), scaleAt(next, u), scaleAt(next, edge),
-              scaleAt(v, edge), null, frost ? 5 : 4);
+        const normalAt = (u, v) => {
+          const beforeU = point(Math.max(-1, u - .012), v), afterU = point(Math.min(1, u + .012), v);
+          const beforeV = point(u, Math.max(0, v - .012)), afterV = point(u, Math.min(1, v + .012));
+          const a = afterU.map((value, i) => value - beforeU[i]);
+          const b = afterV.map((value, i) => value - beforeV[i]);
+          return unitNormal(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
+        };
+        const edge = [-1, -.74, -.46, -.17, .17, .46, .74, 1];
+        const profile = [0, .16, .34, .54, .73, .88, .96, 1];
+        for (let ring = 0; ring < profile.length - 1; ring += 1) {
+          for (let slice = 0; slice < edge.length - 1; slice += 1) {
+            const a = edge[slice], b = edge[slice + 1], v = profile[ring], w = profile[ring + 1];
+            const frost = row > 1 && v >= .73 && Math.sin(seed + slice * 1.63) > .23;
+            quad(out, point(a,v), point(b,v), point(b,w), point(a,w),
+              [normalAt(a,v), normalAt(b,v), normalAt(b,w), normalAt(a,w)], frost ? 5 : 4);
           }
         }
       }
@@ -255,20 +298,28 @@ const miniatureVolume = (() => {
         }
         const index = (y * grid + x) * 4;
         const texture = (rgba[index] + rgba[index + 1] + rgba[index + 2]) / 765;
-        const crown = Math.sqrt(Math.min(1, distance / 7)) * (depth * .88 + texture * depth * .2);
+        const fraction = Math.min(1, distance / 7);
+        const crown = Math.sqrt(fraction) * (depth * .92 + texture * depth * .115);
         const u = x / cells, v = y / cells;
         const px = (u - .5) * width, py = (v - .5) * height;
         front.push([px, py, crown, u, v]);
         back.push([px, py, -crown, u, v]);
       }
     }
+    const normals = front.map((_, index) => {
+      const x = index % grid, y = Math.floor(index / grid);
+      const left = front[y * grid + Math.max(0, x - 1)], right = front[y * grid + Math.min(cells, x + 1)];
+      const top = front[Math.max(0, y - 1) * grid + x], edge = front[Math.min(cells, y + 1) * grid + x];
+      return unitNormal(-(right[2] - left[2]) / (right[0] - left[0]), -(edge[2] - top[2]) / (edge[1] - top[1]), 1);
+    });
+    const rearNormals = normals.map(([x, y, z]) => [x, y, -z]);
     for (let y = 0; y < cells; y += 1) {
       for (let x = 0; x < cells; x += 1) {
         if (part && y / cells > .38) continue;
         if (Math.max(alpha(x, y), alpha(x + 1, y), alpha(x, y + 1), alpha(x + 1, y + 1)) < 28) continue;
         const a = y * grid + x, b = a + 1, c = a + grid + 1, d = a + grid;
-        quad(out, front[a], front[b], front[c], front[d], null, 0);
-        quad(out, back[d], back[c], back[b], back[a], null, 0);
+        quad(out, front[a], front[b], front[c], front[d], [normals[a], normals[b], normals[c], normals[d]], 0);
+        quad(out, back[d], back[c], back[b], back[a], [rearNormals[d], rearNormals[c], rearNormals[b], rearNormals[a]], 0);
       }
     }
   }

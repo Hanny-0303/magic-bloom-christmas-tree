@@ -9,6 +9,7 @@ const winterGallery = (() => {
   const managerStatus = document.querySelector('#photo-manager-status');
   const choose = document.querySelector('#choose-photos');
   const sceneCanvas = document.querySelector('#scene');
+  const modeStatus = document.querySelector('#gallery-mode-status');
   const gallery = document.querySelector('#photo-gallery');
   const list = document.querySelector('#photo-thumbnails');
   const rearLayer = document.querySelector('#photos-behind-tree');
@@ -22,6 +23,8 @@ const winterGallery = (() => {
   let database;
   let props = [];
   let mouseDown = null;
+  let mouseTarget = null;
+  let mousePosition = null;
   let ready = false;
   let viewing = false;
   let started = 0;
@@ -44,6 +47,12 @@ const winterGallery = (() => {
     toggle.setAttribute('aria-label', viewing ? '退出查看' : '选择飘落的照片和摆件');
     gallery.hidden = toggle.hidden;
     gallery.toggleAttribute('data-viewing', viewing);
+    modeStatus.hidden = !viewing;
+    if (viewing) toggle.setAttribute('aria-describedby', modeStatus.id);
+    else toggle.removeAttribute('aria-describedby');
+    sceneCanvas.toggleAttribute('data-gallery-viewing', ready && viewing);
+    updatePointerTarget();
+    if (!viewing) mouseDown = null;
     list.inert = !viewing;
   }
 
@@ -182,6 +191,17 @@ const winterGallery = (() => {
 
   function setProps(targets) {
     props = targets;
+    updatePointerTarget();
+  }
+
+  function targetAt(point) {
+    return nearestPhoto(point) ?? nearestProp(point);
+  }
+
+  function updatePointerTarget() {
+    const target = ready && viewing && !selected && !manager.open && mousePosition ? targetAt(mousePosition) : null;
+    mouseTarget = target?.id ?? null;
+    sceneCanvas.toggleAttribute('data-gallery-target', !!target);
   }
 
   function nearestProp(point) {
@@ -441,23 +461,35 @@ const winterGallery = (() => {
   choose.addEventListener('click', () => input.click());
   document.querySelector('#close-photo-manager').addEventListener('click', () => manager.close());
   toggle.addEventListener('click', () => {
-    if (viewing) close();
+    if (viewing || selected) close();
     else open();
   });
   focus.addEventListener('click', release);
   propFocus.addEventListener('click', release);
+  sceneCanvas.addEventListener('pointermove', event => {
+    mousePosition = { x: event.clientX, y: event.clientY };
+    updatePointerTarget();
+  });
+  sceneCanvas.addEventListener('pointerleave', () => {
+    mousePosition = null;
+    updatePointerTarget();
+  });
   sceneCanvas.addEventListener('pointerdown', event => {
-    mouseDown = viewing && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    if (!ready || !viewing || selected || event.button !== 0) return;
+    const point = { x: event.clientX, y: event.clientY };
+    const target = targetAt(point);
+    if (target) mouseDown = { ...point, target, pointerId: event.pointerId };
   });
   sceneCanvas.addEventListener('pointerup', event => {
-    if (mouseDown && Math.hypot(mouseDown.x - event.clientX, mouseDown.y - event.clientY) < 6) {
-      const point = { x: event.clientX, y: event.clientY };
-      const photo = nearestPhoto(point);
-      if (photo) grab(photo);
-      else grabProp(nearestProp(point), false);
+    if (mouseDown?.pointerId !== event.pointerId) return;
+    if (Math.hypot(mouseDown.x - event.clientX, mouseDown.y - event.clientY) < 10) {
+      const target = mouseDown.target;
+      if (target instanceof HTMLElement) grab(target);
+      else grabProp(props.find(prop => prop.id === target.id) ?? target, false);
     }
     mouseDown = null;
   });
+  sceneCanvas.addEventListener('pointercancel', () => { mouseDown = null; });
   motion.addEventListener('change', refreshMotion);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !manager.open && (viewing || selected)) {
@@ -499,7 +531,8 @@ const winterGallery = (() => {
   return {
     close, aim, endPointing, setReady, setCanopyAlpha, setCanopyBox, setProps, drawInspect,
     isManaging: () => manager.open,
+    capturesPointer: event => mouseDown?.pointerId === event.pointerId,
     inspectedProp: () => typeof selected === 'string' ? selected : null,
-    aimedProp: () => typeof aimed === 'string' ? aimed : null,
+    aimedProp: () => typeof aimed === 'string' ? aimed : mouseTarget,
   };
 })();

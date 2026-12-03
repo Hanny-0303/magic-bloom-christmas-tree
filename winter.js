@@ -1138,7 +1138,7 @@ function position(event) {
 }
 
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || pointerId !== null) return;
+  if (event.button !== 0 || pointerId !== null || winterGallery.capturesPointer(event)) return;
   void winterAudio.start();
   pointerId = event.pointerId;
   canvas.setPointerCapture(pointerId);
