@@ -6,6 +6,7 @@ const winterGallery = (() => {
   const toggle = document.querySelector('#show-photos');
   const gallery = document.querySelector('#photo-gallery');
   const list = document.querySelector('#photo-thumbnails');
+  const rearLayer = document.querySelector('#photos-behind-tree');
   const focus = document.querySelector('#viewed-photo');
   const enlarged = focus.querySelector('img');
   const status = document.querySelector('#photo-status');
@@ -24,6 +25,8 @@ const winterGallery = (() => {
   let selected = null;
   let flight = null;
   let returning = false;
+  let canopyAlpha = null;
+  let canopyBox = null;
 
   function updateToggle() {
     toggle.hidden = !ready || photos.length === 0;
@@ -34,29 +37,39 @@ const winterGallery = (() => {
     list.inert = !viewing;
   }
 
+  function setCanopyAlpha(pixels, width, height) {
+    canopyAlpha = { pixels, width, height };
+  }
+
+  function setCanopyBox(x, y, w, h) {
+    canopyBox = { x, y, w, h };
+    for (const [key, value] of Object.entries(canopyBox)) {
+      rearLayer.style.setProperty('--photo-tree-' + key, value + 'px');
+    }
+  }
+
+  function obscured(card, x, y) {
+    if (card.parentElement !== rearLayer || !canopyBox || !canopyAlpha) return false;
+    const u = (x - canopyBox.x) / canopyBox.w;
+    const v = (y - canopyBox.y) / canopyBox.h;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+    const { pixels, width, height } = canopyAlpha;
+    return pixels[(Math.floor(v * height) * width + Math.floor(u * width)) * 4 + 3] > 173;
+  }
+
   function position(index, now) {
     const width = list.clientWidth;
     const height = list.clientHeight;
-    const side = index % 2 ? 1 : -1;
-    const slot = Math.floor(index / 2);
-    const seed = 1 + (index * 37 % 97) / 97;
-    const fall = 10300 + (index * 1537 % 4800);
-    const cycle = Math.max(15900, photos.length * 1850);
-    const elapsed = now - started + cycle - index * 1850 % cycle;
+    const cycle = Math.max(16500, photos.length * 1880);
+    const elapsed = now - started + cycle - index * 1880 % cycle;
     const pass = Math.floor(elapsed / cycle);
-    const time = (elapsed % cycle + cycle) % cycle + 720;
-    const variation = (index * 37 + pass * 61) % 101 / 100;
-    const progress = time / fall;
-    const phase = progress * Math.PI * 2;
-    const breeze = Math.min(width * .067, 65);
-    const lane = width * (.32 + .024 * (slot % 3));
+    const time = (elapsed % cycle + cycle) % cycle + 800;
+    const duration = 10200 + winterDrift.unit(index, pass, 0) * 5200;
+    const drift = winterDrift.sample(index + 19, pass, time, duration, width, height, 102, 1.15, now);
     return {
-      x: width * .5 + side * lane + breeze * (.64 * Math.sin(phase * 1.2 + seed) + .34 * Math.sin(phase * 2.7 + seed * 3)),
-      y: -76 + (height + 166) * progress + Math.sin(phase * 1.55 + seed) * 20,
-      angle: 13 * Math.sin(phase * 1.42 + seed) + 5.5 * Math.sin(phase * 2.6 - seed),
-      scale: (.65 + .46 * variation) * (1 + .07 * Math.sin(phase * 2 + seed)),
-      flutter: 33 * Math.sin(phase * 2.1 + seed * 1.7),
-      visible: progress <= 1,
+      x: drift.x, y: drift.y, angle: 17 * Math.sin(drift.phase * 1.1), back: drift.back,
+      scale: (.66 + .49 * drift.size) * (drift.back ? .87 : 1),
+      flutter: 37 * Math.sin(drift.phase * 1.42), visible: time <= duration,
     };
   }
 
@@ -66,6 +79,8 @@ const winterGallery = (() => {
     photos.forEach(({ card }, index) => {
       const p = position(index, now);
       card.hidden = !p.visible && card !== selected;
+      const depth = p.back ? rearLayer : list;
+      if (card.parentElement !== depth) depth.append(card);
       if (!card.hidden) card.style.transform =
         `translate3d(${p.x}px,${p.y}px,0) translate(-50%,-50%) rotate(${p.angle}deg) perspective(650px) rotateY(${p.flutter}deg) scale(${p.scale})`;
     });
@@ -79,6 +94,7 @@ const winterGallery = (() => {
     if (motion.matches) {
       for (const { card } of photos) {
         card.hidden = false;
+        if (card.parentElement !== list) list.append(card);
         card.style.removeProperty('transform');
       }
     } else {
@@ -129,7 +145,7 @@ const winterGallery = (() => {
     let target = null;
     let closest = Infinity;
     for (const { card } of photos) {
-      if (card.hidden || card === selected) continue;
+      if (card.hidden || card === selected || obscured(card, point.x, point.y)) continue;
       const box = card.getBoundingClientRect();
       if (!box.width || box.bottom < 0 || box.top > innerHeight) continue;
       const gapX = Math.max(box.left - point.x, point.x - box.right, 0);
@@ -269,7 +285,9 @@ const winterGallery = (() => {
         card.append(image);
         list.append(card);
         photos.push({ url, card });
-        card.addEventListener('click', () => grab(card));
+        card.addEventListener('click', event => {
+          if (!event.detail || !obscured(card, event.clientX, event.clientY)) grab(card);
+        });
         if (index === 0 && ready) started = performance.now();
         updateToggle();
         if (!frame) refreshMotion();
@@ -286,5 +304,5 @@ const winterGallery = (() => {
   window.addEventListener('pagehide', event => {
     if (!event.persisted) for (const { url } of photos) URL.revokeObjectURL(url);
   });
-  return { close, aim, endPointing, setReady, hasPhotos: () => photos.length > 0 };
+  return { close, aim, endPointing, setReady, setCanopyAlpha, setCanopyBox, hasPhotos: () => photos.length > 0 };
 })();

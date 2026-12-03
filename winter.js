@@ -177,57 +177,70 @@ const props = Object.fromEntries(
 );
 
 const fallingProps = [
-  ['gingerbread-man', 63, 12500], ['brass-bell', 51, 10800], ['pinecone', 43, 12500],
-  ['stocking', 61, 13500], ['gingerbread-house', 68, 11200], ['wooden-fir', 55, 12400],
-  ['holly', 46, 15500], ['snow-globe', 65, 11000], ['snowman', 62, 12000],
-  ['nutcracker', 62, 12200], ['snowflake', 43, 15100], ['gift-box', 61, 11200],
-  ['reindeer', 64, 12500],
-].map(([name, size, duration]) => {
+  ['gingerbread-man', 63, 12500, .13, .78], ['brass-bell', 51, 10100, .31, .44],
+  ['pinecone', 48, 11900, .35, .62], ['stocking', 61, 14100, .18, 1.02],
+  ['gingerbread-house', 68, 11100, .32, .51], ['wooden-fir', 55, 12600, .15, .76],
+  ['holly', 46, 15700, .105, 1.19], ['snow-globe', 65, 9850, .42, .32],
+  ['snowman', 62, 12000, .34, .67], ['nutcracker', 64, 12100, .21, .51],
+  ['snowflake', 43, 15400, .09, 1.15], ['gift-box', 61, 11200, .30, .57],
+  ['reindeer', 64, 12500, .34, .58],
+].map(([name, size, duration, thickness, wind]) => {
   const image = new Image();
   image.src = './props/miniatures/' + name + '.webp';
-  return { image, size, duration };
+  return { name, image, size, duration, thickness, wind };
 });
-const propCadence = 1850;
+const propCadence = 1780;
 const propCycle = fallingProps.length * propCadence;
 
 function floatingPropPose(item, index, elapsed) {
-  const offset = elapsed - index * propCadence + 4200;
+  const offset = elapsed - index * propCadence + 4440;
   if (offset < 0) return null;
   const pass = Math.floor(offset / propCycle);
   const time = offset % propCycle;
-  if (time >= item.duration) return null;
-  const progress = time / item.duration;
-  const phase = progress * tau + index * 1.71;
-  const side = (index + pass) % 2 ? 1 : -1;
-  const lane = .295 + (index * 7 % 5) * .018;
-  const breeze = Math.min(50, view.w * .06);
-  const ratio = (index * 31 + pass * 59) % 101 / 100;
-  const size = item.size * (.66 + .59 * ratio) * Math.min(1, view.w / 700);
+  const duration = item.duration * (.83 + winterDrift.unit(index, pass, 1) * .32);
+  if (time >= duration) return null;
+  const drift = winterDrift.sample(index, pass, time, duration, view.w, view.h, 64, item.wind, elapsed);
+  const opacity = (.76 + drift.size * .24) * smooth(clamp(time / 680)) * smooth(clamp((duration - time) / 680));
   return {
-    x: view.x + view.w * (.5 + side * lane) + breeze * (Math.sin(phase) + .28 * Math.sin(phase * 2.7)),
-    y: view.y - 57 + progress * (view.h + 120) + 16 * Math.sin(phase * 1.3),
-    angle: .24 * Math.sin(phase * 1.5) + .09 * Math.sin(phase * 3),
-    widthScale: .88 + .12 * Math.sin(phase * 2 + index),
-    opacity: (.69 + ratio * .25) * smooth(clamp(progress * 9)) * smooth(clamp((1 - progress) * 9)),
-    size,
+    x: view.x + drift.x, y: view.y + drift.y, back: drift.back,
+    size: item.size * (.66 + .63 * drift.size) * Math.min(1, view.w / 700) * (drift.back ? .82 : 1),
+    pitch: Math.sin(drift.phase * .86) * (item.name === 'brass-bell' ? .98 : .49),
+    yaw: Math.sin(drift.phase * .63 + 1) * (['gift-box', 'brass-bell', 'pinecone'].includes(item.name) ? 1.32 : .76),
+    roll: Math.sin(drift.phase * .48 + index) * .46,
+    opacity: opacity * (drift.back ? .76 : 1),
   };
 }
 
-function drawFloatingProps(now) {
-  if (stage !== 'done') return;
-  const elapsed = motion.matches ? 8000 : now - lightingStart - magicDuration;
-  fallingProps.forEach((item, index) => {
-    if (!item.image.naturalWidth) return;
-    const p = floatingPropPose(item, index, elapsed);
-    if (!p) return;
-    const aspect = item.image.naturalWidth / item.image.naturalHeight;
-    const w = p.size * Math.min(1, aspect) * p.widthScale;
-    const h = p.size / Math.max(1, aspect);
+function floatingPropFrame(now) {
+  if (stage !== 'done') return null;
+  const elapsed = motion.matches ? 8100 : now - lightingStart - magicDuration;
+  const items = fallingProps.flatMap((item, index) => {
+    const pose = item.image.naturalWidth ? floatingPropPose(item, index, elapsed) : null;
+    return pose ? [{ item, pose }] : [];
+  });
+  return { items, atlas: miniatureVolume?.render(items), opacity: smooth(clamp(elapsed / 850)) };
+}
+
+function drawFloatingProps(frame, back) {
+  if (!frame) return;
+  const { items, atlas, opacity } = frame;
+  items.forEach(({ item, pose: p }, index) => {
+    if (p.back !== back) return;
     ctx.save();
     ctx.translate(p.x, p.y);
-    ctx.rotate(p.angle);
-    ctx.globalAlpha = p.opacity * smooth(clamp(elapsed / 850));
-    ctx.drawImage(item.image, -w / 2, -h / 2, w, h);
+    ctx.globalAlpha = p.opacity * opacity;
+    if (atlas) {
+      const { canvas, tile, columns } = atlas;
+      const span = p.size * 1.54;
+      ctx.drawImage(canvas, index % columns * tile, Math.floor(index / columns) * tile,
+        tile, tile, -span / 2, -span / 2, span, span);
+    } else {
+      const aspect = item.image.naturalWidth / item.image.naturalHeight;
+      const w = p.size * Math.min(1, aspect);
+      const h = p.size / Math.max(1, aspect);
+      ctx.rotate(p.roll);
+      ctx.drawImage(item.image, -w / 2, -h / 2, w, h);
+    }
     ctx.restore();
   });
 }
@@ -509,6 +522,7 @@ fir.addEventListener('load', () => {
   const ink = sample.getContext('2d');
   ink.drawImage(firGrade, 0, 0, w, h);
   const pixels = ink.getImageData(0, 0, w, h).data;
+  winterGallery.setCanopyAlpha(pixels, w, h);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
       if (pixels[(x + y * w) * 4 + 3] === 0) continue;
@@ -1517,6 +1531,8 @@ function drawScene(now) {
 
   ctx.clearRect(view.x, view.y, view.w, view.h);
   drawSnow(now / 1000, false);
+  const falling = floatingPropFrame(now);
+  drawFloatingProps(falling, true);
   ctx.save();
   if (stage === 'done' && zoom !== 1) {
     ctx.translate(center, 201);
@@ -1550,7 +1566,7 @@ function drawScene(now) {
   if (target) drawWater(now, target);
   else if (grabbed) drawLoosePart(grabbed, grabbed.x, grabbed.y, now);
   if (parkedCan && !target && parkedCan.source === 'camera-tilt') drawCan(parkedCan.x + 40, parkedCan.y - 30);
-  drawFloatingProps(now);
+  drawFloatingProps(falling, false);
   drawSnow(now / 1000, true);
   if (hand && pointerId === null) {
     ctx.beginPath();
@@ -1577,6 +1593,7 @@ function frame(now) {
   if (zoomStyle !== snowZoom) {
     snowZoom = zoomStyle;
     scene.style.setProperty('--snow-zoom', snowZoom);
+    updatePhotoCanopy();
   }
   const pouring = stage === 'can' && !!pourTarget();
   winterAudio.water(pouring);
@@ -1600,6 +1617,12 @@ function frame(now) {
   nextFrame = requestAnimationFrame(frame);
 }
 
+function updatePhotoCanopy() {
+  const x = (center + (firRect.x - center) * zoom - view.x) * view.scale;
+  const y = (201 + (firRect.y - 201) * zoom - view.y) * view.scale;
+  winterGallery.setCanopyBox(x, y, firRect.w * zoom * view.scale, firRect.h * zoom * view.scale);
+}
+
 function resizeCanvas() {
   const w = Math.max(1, canvas.clientWidth);
   const h = Math.max(1, canvas.clientHeight);
@@ -1609,6 +1632,7 @@ function resizeCanvas() {
   canvas.width = Math.round(w * density);
   canvas.height = Math.round(h * density);
   ctx.setTransform(scale * density, 0, 0, scale * density, -view.x * scale * density, -view.y * scale * density);
+  updatePhotoCanopy();
 }
 
 new ResizeObserver(resizeCanvas).observe(canvas);

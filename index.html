@@ -8,7 +8,9 @@
   <title>魔法开花圣诞树</title>
   <link rel="stylesheet" href="./style.css">
   <script defer src="./sound.js"></script>
+  <script defer src="./drift.js"></script>
   <script defer src="./gallery.js"></script>
+  <script defer src="./miniature-volume.js"></script>
   <script defer src="./winter.js"></script>
 </head>
 <body>
@@ -42,7 +44,7 @@
     </div>
     <input id="photo-files" type="file" accept="image/*" multiple hidden>
     <section id="photo-gallery" aria-label="本机照片" hidden>
-      <div id="photo-thumbnails"></div>
+      <div id="photo-thumbnails"><div id="photos-behind-tree"></div></div>
       <button id="viewed-photo" type="button" aria-label="返回照片列表" hidden>
         <img alt="正在查看的照片">
       </button>

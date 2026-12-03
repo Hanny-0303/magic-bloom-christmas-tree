@@ -135,6 +135,16 @@ body { margin: 0; overflow: hidden; }
 #show-photos[aria-expanded="true"] { color: #ffe5a8; border-color: #f0d39894; }
 #photo-gallery { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 #photo-thumbnails { position: absolute; inset: 0; pointer-events: none; }
+#photos-behind-tree {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mask-image: linear-gradient(#000, #000), url('./fir.webp');
+  mask-repeat: no-repeat;
+  mask-position: 0 0, var(--photo-tree-x, -100vw) var(--photo-tree-y, -100vh);
+  mask-size: 100% 100%, var(--photo-tree-w, 0px) var(--photo-tree-h, 0px);
+  mask-composite: exclude;
+}
 #photo-gallery button {
   border: 1px solid #e8deca;
   border-radius: 2px;
