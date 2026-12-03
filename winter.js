@@ -40,7 +40,7 @@ const hints = {
   bloom: ['看，松针正顺着纸板向外长。'],
   circle: ['按住鼠标，在画面任意位置轻轻挥过。', '伸一根手指，在摄像头前挥动或小幅画圈。'],
   lighting: ['金色光轨就快碰到星星了。'],
-  done: ['拖动画面转树，滚动缩放，照片图标可打开照片。', '捏住左右拖动可转树。张开手拉近，握拳复位。另一只手伸出食指，对准相片停留半秒可放大。'],
+  done: ['拖动画面转树，滚动缩放，照片图标可打开照片。', '捏住左右拖动可转树。张开手拉近，握拳复位。另一只手伸出食指，对准相片或摆件停留片刻可放大。'],
 };
 const stageIndex = { assemble: 0, star: 1, can: 2, bloom: 2, circle: 3, lighting: 3, done: 4 };
 
@@ -218,17 +218,41 @@ function floatingPropFrame(now) {
     const pose = item.image.naturalWidth ? floatingPropPose(item, index, elapsed) : null;
     return pose ? [{ item, pose }] : [];
   });
-  return { items, atlas: miniatureVolume?.render(items), opacity: smooth(clamp(elapsed / 850)) };
+  const rect = canvas.getBoundingClientRect();
+  winterGallery.setProps(items.filter(({ pose }) => pose.opacity > .15).map(({ item, pose }) => ({
+    id: item.name, image: item.image, back: pose.back, radius: pose.size * view.scale * .53,
+    x: rect.left + (pose.x - view.x) * view.scale,
+    y: rect.top + (pose.y - view.y) * view.scale,
+  })));
+  const selected = winterGallery.inspectedProp();
+  const detail = selected && fallingProps.find(item => item.name === selected);
+  const time = motion.matches ? 0 : elapsed / 1000;
+  const inspected = detail ? { item: detail, pose: {
+    pitch: -.12 + Math.sin(time * .83) * .28,
+    yaw: .32 + Math.sin(time * .61) * .70,
+    roll: Math.sin(time * .75) * .12,
+  } } : null;
+  const atlas = miniatureVolume?.render(items, inspected);
+  if (detail) winterGallery.drawInspect(atlas, detail.image);
+  return { items, atlas, selected, opacity: smooth(clamp(elapsed / 850)) };
 }
 
 function drawFloatingProps(frame, back) {
   if (!frame) return;
-  const { items, atlas, opacity } = frame;
+  const { items, atlas, selected, opacity } = frame;
+  const aimed = winterGallery.aimedProp();
   items.forEach(({ item, pose: p }, index) => {
-    if (p.back !== back) return;
+    if (p.back !== back || item.name === selected) return;
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.globalAlpha = p.opacity * opacity;
+    if (item.name === aimed) {
+      ctx.strokeStyle = '#f8e1a6';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.size * .57, 0, tau);
+      ctx.stroke();
+    }
     if (atlas) {
       const { canvas, tile, columns } = atlas;
       const span = p.size * 1.54;
@@ -1384,10 +1408,8 @@ function updateCompletedHands(hands, handedness, now) {
     ? continuingTurn : poses.find(pose => canTurn(pose) && pinched(pose));
   const available = poses.filter(pose => pose !== turner);
   const isPointing = pose => pose?.point && !pinched(pose);
-  const pointing = winterGallery.hasPhotos()
-    ? (isPointing(continuingPhoto) && continuingPhoto !== turner
-      ? continuingPhoto : !photoCursor ? available.find(isPointing) : null)
-    : null;
+  const pointing = isPointing(continuingPhoto) && continuingPhoto !== turner
+    ? continuingPhoto : !photoCursor ? available.find(isPointing) : null;
 
   if (pointerId === null && turner) {
     if (turner !== continuingTurn) pinchDrag = null;
@@ -1433,7 +1455,7 @@ function updateCompletedHands(hands, handedness, now) {
 }
 
 function readHand(now) {
-  if (!stream || !detector || preview.hidden || video.readyState < 2
+  if (winterGallery.isManaging() || !stream || !detector || preview.hidden || video.readyState < 2
       || now - lastDetection < 32 || lastVideoTime === video.currentTime) return;
   lastDetection = now;
   lastVideoTime = video.currentTime;

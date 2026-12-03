@@ -4,14 +4,24 @@ const winterGallery = (() => {
   const input = document.querySelector('#photo-files');
   const add = document.querySelector('#add-photos');
   const toggle = document.querySelector('#show-photos');
+  const manager = document.querySelector('#photo-manager');
+  const managedPhotos = document.querySelector('#saved-photos');
+  const managerStatus = document.querySelector('#photo-manager-status');
+  const choose = document.querySelector('#choose-photos');
+  const sceneCanvas = document.querySelector('#scene');
   const gallery = document.querySelector('#photo-gallery');
   const list = document.querySelector('#photo-thumbnails');
   const rearLayer = document.querySelector('#photos-behind-tree');
   const focus = document.querySelector('#viewed-photo');
   const enlarged = focus.querySelector('img');
+  const propFocus = document.querySelector('#viewed-prop');
+  const propInk = propFocus.querySelector('canvas').getContext('2d');
   const status = document.querySelector('#photo-status');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const photos = [];
+  let database;
+  let props = [];
+  let mouseDown = null;
   let ready = false;
   let viewing = false;
   let started = 0;
@@ -29,9 +39,9 @@ const winterGallery = (() => {
   let canopyBox = null;
 
   function updateToggle() {
-    toggle.hidden = !ready || photos.length === 0;
+    toggle.hidden = !ready;
     toggle.setAttribute('aria-expanded', String(viewing));
-    toggle.setAttribute('aria-label', viewing ? '退出照片查看' : '选择飘落的照片');
+    toggle.setAttribute('aria-label', viewing ? '退出查看' : '选择飘落的照片和摆件');
     gallery.hidden = toggle.hidden;
     gallery.toggleAttribute('data-viewing', viewing);
     list.inert = !viewing;
@@ -49,7 +59,11 @@ const winterGallery = (() => {
   }
 
   function obscured(card, x, y) {
-    if (card.parentElement !== rearLayer || !canopyBox || !canopyAlpha) return false;
+    return card.parentElement === rearLayer && behindCanopy(x, y);
+  }
+
+  function behindCanopy(x, y) {
+    if (!canopyBox || !canopyAlpha) return false;
     const u = (x - canopyBox.x) / canopyBox.w;
     const v = (y - canopyBox.y) / canopyBox.h;
     if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
@@ -105,20 +119,23 @@ const winterGallery = (() => {
   function clearFocus() {
     flight?.cancel();
     flight = null;
-    selected?.removeAttribute('data-in-flight');
+    if (selected instanceof HTMLElement) selected.removeAttribute('data-in-flight');
     selected = null;
     returning = false;
     gestureFocus = false;
     focus.hidden = true;
+    propFocus.hidden = true;
     enlarged.removeAttribute('src');
   }
 
   function highlight(card) {
     if (card === aimed) return;
-    aimed?.removeAttribute('data-aimed');
-    aimed?.style.removeProperty('--dwell');
+    if (aimed instanceof HTMLElement) {
+      aimed.removeAttribute('data-aimed');
+      aimed.style.removeProperty('--dwell');
+    }
     aimed = card;
-    aimed?.setAttribute('data-aimed', '');
+    if (aimed instanceof HTMLElement) aimed.setAttribute('data-aimed', '');
   }
 
   function close() {
@@ -129,7 +146,7 @@ const winterGallery = (() => {
   }
 
   function open() {
-    if (!ready || photos.length === 0 || viewing) return false;
+    if (!ready || viewing) return false;
     viewing = true;
     updateToggle();
     return true;
@@ -163,9 +180,29 @@ const winterGallery = (() => {
     return target;
   }
 
+  function setProps(targets) {
+    props = targets;
+  }
+
+  function nearestProp(point) {
+    let nearest = null;
+    let distance = Infinity;
+    const limit = props.length;
+    for (let i = 0; i < limit; i += 1) {
+      const prop = props[i];
+      if (prop.back && behindCanopy(point.x, point.y)) continue;
+      const gap = Math.hypot(point.x - prop.x, point.y - prop.y);
+      if (gap < prop.radius + 8 && gap < distance) {
+        distance = gap;
+        nearest = prop;
+      }
+    }
+    return nearest;
+  }
+
   function aim(point, now = performance.now()) {
-    if (!point || gallery.hidden || selected) return;
-    const next = nearestPhoto(point);
+    if (!point || gallery.hidden || selected || manager.open) return;
+    const next = nearestPhoto(point) ?? nearestProp(point)?.id ?? null;
     const step = lastAimFrame ? Math.max(0, Math.min(65, now - lastAimFrame)) : 0;
     lastAimFrame = now;
     if (!next) {
@@ -177,8 +214,10 @@ const winterGallery = (() => {
     candidate = next;
     lastOnTarget = now;
     highlight(next);
-    next.style.setProperty('--dwell', Math.min(1, dwell / 520));
-    if (dwell >= 520) grab(next, true);
+    if (next instanceof HTMLElement) {
+      next.style.setProperty('--dwell', Math.min(1, dwell / 520));
+      if (dwell >= 520) grab(next, true);
+    } else if (dwell >= 640) grabProp(props.find(prop => prop.id === next), true);
   }
 
   function endPointing() {
@@ -186,13 +225,13 @@ const winterGallery = (() => {
     if (gestureFocus) release();
   }
 
-  function fly(from, to, duration, onfinish) {
+  function fly(element, from, to, duration, onfinish) {
     flight?.cancel();
     if (motion.matches) {
       onfinish();
       return;
     }
-    flight = focus.animate([from, to], {
+    flight = element.animate([from, to], {
       duration, easing: 'cubic-bezier(.23,.72,.2,1)', fill: 'both',
     });
     const animation = flight;
@@ -211,6 +250,7 @@ const winterGallery = (() => {
   function release() {
     if (!selected || returning) return false;
     returning = true;
+    if (typeof selected === 'string') return releaseProp();
     const live = focus.getBoundingClientRect();
     flight?.cancel();
     const large = focus.getBoundingClientRect();
@@ -218,7 +258,7 @@ const winterGallery = (() => {
     const x = p.x - (large.left + large.width / 2);
     const y = (p.visible ? p.y : -65) - (large.top + large.height / 2);
     const scale = selected.offsetWidth / large.width * p.scale;
-    fly({ transform: transform(live.left + live.width / 2 - large.left - large.width / 2,
+    fly(focus, { transform: transform(live.left + live.width / 2 - large.left - large.width / 2,
       live.top + live.height / 2 - large.top - large.height / 2, live.width / large.width) },
     { transform: transform(x, y, scale, p.angle), opacity: p.visible ? 1 : .05 }, 410, clearFocus);
     return true;
@@ -237,9 +277,49 @@ const winterGallery = (() => {
     clearAim();
     const large = focus.getBoundingClientRect();
     const p = position(Number(card.dataset.photo), performance.now());
-    fly({ transform: transform(box.left + box.width / 2 - large.left - large.width / 2,
+    fly(focus, { transform: transform(box.left + box.width / 2 - large.left - large.width / 2,
       box.top + box.height / 2 - large.top - large.height / 2, box.width / large.width, p.angle) },
     { transform: 'none' }, 460, () => {});
+    return true;
+  }
+
+  function drawInspect(atlas, image) {
+    const size = propInk.canvas.width;
+    propInk.clearRect(0, 0, size, size);
+    if (atlas?.detail) {
+      const tile = atlas.detail;
+      propInk.drawImage(atlas.canvas, tile.x, tile.y, tile.size, tile.size, 0, 0, size, size);
+    } else if (image?.naturalWidth) {
+      const scale = Math.min(size / image.naturalWidth, size / image.naturalHeight) * .86;
+      const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+      propInk.drawImage(image, (size - w) / 2, (size - h) / 2, w, h);
+    }
+  }
+
+  function grabProp(target, withGesture) {
+    if (!target || selected || !ready) return;
+    selected = target.id;
+    gestureFocus = withGesture;
+    propFocus.hidden = false;
+    clearAim();
+    const box = propFocus.getBoundingClientRect();
+    drawInspect(null, target.image);
+    fly(propFocus, { transform: transform(target.x - box.left - box.width / 2,
+      target.y - box.top - box.height / 2, target.radius * 2.8 / box.width) },
+    { transform: 'none' }, 400, () => {});
+  }
+
+  function releaseProp() {
+    const target = props.find(prop => prop.id === selected);
+    const live = propFocus.getBoundingClientRect();
+    flight?.cancel();
+    const box = propFocus.getBoundingClientRect();
+    const from = transform(live.left + live.width / 2 - box.left - box.width / 2,
+      live.top + live.height / 2 - box.top - box.height / 2, live.width / box.width);
+    const x = target ? target.x - box.left - box.width / 2 : 0;
+    const y = (target?.y ?? -40) - box.top - box.height / 2;
+    const scale = target ? target.radius * 2.8 / box.width : .20;
+    fly(propFocus, { transform: from }, { transform: transform(x, y, scale), opacity: target ? 1 : 0 }, 360, clearFocus);
     return true;
   }
 
@@ -254,55 +334,172 @@ const winterGallery = (() => {
     refreshMotion();
   }
 
-  add.addEventListener('click', () => input.click());
+  function openDatabase() {
+    return database ??= new Promise((resolve, reject) => {
+      try {
+        const request = indexedDB.open('winter-photo-library', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('photos', { keyPath: 'id' });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        request.onblocked = () => reject(new Error('Photo storage is unavailable'));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
+  async function localPhotos(mode, operation) {
+    const db = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction('photos', mode);
+      const request = operation(transaction.objectStore('photos'));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error);
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  function refreshCards() {
+    photos.forEach(({ card, remove }, index) => {
+      card.dataset.photo = String(index);
+      card.setAttribute('aria-label', '放大第 ' + (index + 1) + ' 张照片');
+      remove.setAttribute('aria-label', '删除第 ' + (index + 1) + ' 张照片');
+    });
+    status.textContent = '本机照片 ' + photos.length + ' 张。';
+    if (!photos.length) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    } else if (!frame) refreshMotion();
+  }
+
+  async function attachPhoto(entry, saved) {
+    const url = URL.createObjectURL(entry.blob);
+    const image = new Image();
+    image.decoding = 'async';
+    image.alt = '';
+    image.src = url;
+    try {
+      await image.decode();
+    } catch {
+      URL.revokeObjectURL(url);
+      return null;
+    }
+    const card = document.createElement('button');
+    card.type = 'button';
+    const ratio = Math.max(.73, Math.min(1.42, image.naturalWidth / image.naturalHeight));
+    card.style.setProperty('--print-ratio', ratio * .87);
+    card.append(image);
+    card.addEventListener('click', event => {
+      if (!event.detail || !obscured(card, event.clientX, event.clientY)) grab(card);
+    });
+    const row = document.createElement('article');
+    const thumb = image.cloneNode();
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '删除';
+    row.append(thumb, remove);
+    const photo = { id: entry.id, url, card, row, remove, saved };
+    remove.addEventListener('click', () => void deletePhoto(photo));
+    if (!photos.length && ready) started = performance.now();
+    photos.push(photo);
+    list.append(card);
+    managedPhotos.append(row);
+    refreshCards();
+    return photo;
+  }
+
+  async function deletePhoto(photo) {
+    photo.remove.disabled = true;
+    try {
+      if (photo.saved) await localPhotos('readwrite', store => store.delete(photo.id));
+    } catch {
+      managerStatus.textContent = '这张照片暂时无法删除，请再试一次。';
+      photo.remove.disabled = false;
+      return;
+    }
+    if (selected === photo.card) clearFocus();
+    if (candidate === photo.card) clearAim();
+    photos.splice(photos.indexOf(photo), 1);
+    photo.card.remove();
+    photo.row.remove();
+    URL.revokeObjectURL(photo.url);
+    managerStatus.textContent = '已删除。';
+    refreshCards();
+  }
+
+  const restore = localPhotos('readonly', store => store.getAll()).then(async entries => {
+    entries.sort((a, b) => a.added - b.added);
+    for (const entry of entries) await attachPhoto(entry, true);
+  }).catch(() => {
+    managerStatus.textContent = '这个浏览器目前无法保存照片，本次仍可添加和查看。';
+  });
+
+  add.addEventListener('click', () => {
+    close();
+    manager.showModal();
+  });
+  choose.addEventListener('click', () => input.click());
+  document.querySelector('#close-photo-manager').addEventListener('click', () => manager.close());
   toggle.addEventListener('click', () => {
     if (viewing) close();
     else open();
   });
   focus.addEventListener('click', release);
+  propFocus.addEventListener('click', release);
+  sceneCanvas.addEventListener('pointerdown', event => {
+    mouseDown = viewing && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+  });
+  sceneCanvas.addEventListener('pointerup', event => {
+    if (mouseDown && Math.hypot(mouseDown.x - event.clientX, mouseDown.y - event.clientY) < 6) {
+      const point = { x: event.clientX, y: event.clientY };
+      const photo = nearestPhoto(point);
+      if (photo) grab(photo);
+      else grabProp(nearestProp(point), false);
+    }
+    mouseDown = null;
+  });
   motion.addEventListener('change', refreshMotion);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && (viewing || selected)) {
+    if (event.key === 'Escape' && !manager.open && (viewing || selected)) {
       if (!release()) close();
       toggle.focus();
     }
   });
-  input.addEventListener('change', () => {
-    for (const file of input.files) {
-      if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|gif|avif|heic)$/i.test(file.name)) continue;
-      const url = URL.createObjectURL(file);
-      const image = new Image();
-      image.decoding = 'async';
-      image.alt = '';
-      image.onload = () => {
-        const index = photos.length;
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.dataset.photo = String(index);
-        const ratio = Math.max(.73, Math.min(1.42, image.naturalWidth / image.naturalHeight));
-        card.style.setProperty('--print-ratio', ratio * .87);
-        card.setAttribute('aria-label', '放大第 ' + (index + 1) + ' 张照片');
-        card.append(image);
-        list.append(card);
-        photos.push({ url, card });
-        card.addEventListener('click', event => {
-          if (!event.detail || !obscured(card, event.clientX, event.clientY)) grab(card);
-        });
-        if (index === 0 && ready) started = performance.now();
-        updateToggle();
-        if (!frame) refreshMotion();
-        status.textContent = '已添加 ' + photos.length + ' 张本机照片。';
-      };
-      image.onerror = () => {
-        URL.revokeObjectURL(url);
-        status.textContent = '这张照片无法读取，请试试 JPEG、PNG 或 WebP。';
-      };
-      image.src = url;
-    }
+  input.addEventListener('change', async () => {
+    const files = [...input.files];
     input.value = '';
+    if (!files.length) return;
+    choose.disabled = true;
+    managerStatus.textContent = '正在添加照片…';
+    await restore;
+    let added = 0;
+    let unsaved = 0;
+    for (const file of files) {
+      if (!file.type.startsWith('image/') && !/\.(jpe?g|png|webp|gif|avif|heic)$/i.test(file.name)) continue;
+      const entry = { id: crypto.randomUUID(), blob: file, added: Date.now() };
+      const photo = await attachPhoto(entry, false);
+      if (!photo) continue;
+      photo.remove.disabled = true;
+      added += 1;
+      try {
+        await localPhotos('readwrite', store => store.put(entry));
+        photo.saved = true;
+      } catch {
+        unsaved += 1;
+      }
+      photo.remove.disabled = false;
+    }
+    choose.disabled = false;
+    managerStatus.textContent = unsaved ? '部分照片只能在本次打开时查看，浏览器存储不可用或空间不足。'
+      : added === files.length ? '已添加 ' + added + ' 张照片。' : '部分照片无法读取，请试试 JPEG、PNG 或 WebP。';
   });
   window.addEventListener('pagehide', event => {
     if (!event.persisted) for (const { url } of photos) URL.revokeObjectURL(url);
   });
-  return { close, aim, endPointing, setReady, setCanopyAlpha, setCanopyBox, hasPhotos: () => photos.length > 0 };
+  return {
+    close, aim, endPointing, setReady, setCanopyAlpha, setCanopyBox, setProps, drawInspect,
+    isManaging: () => manager.open,
+    inspectedProp: () => typeof selected === 'string' ? selected : null,
+    aimedProp: () => typeof aimed === 'string' ? aimed : null,
+  };
 })();

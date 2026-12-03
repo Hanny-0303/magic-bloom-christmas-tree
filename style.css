@@ -222,4 +222,58 @@ body { margin: 0; overflow: hidden; }
   #photo-gallery[data-viewing] #photo-thumbnails { pointer-events: auto; }
   #photo-thumbnails button { position: relative; width: 100%; transition: none; }
 }
+#photo-gallery #viewed-prop {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  margin: auto;
+  width: clamp(165px, 46vmin, 340px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  background: radial-gradient(ellipse, #e0a85823, #0b152000 70%);
+  box-shadow: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+#viewed-prop canvas { display: block; width: 100%; height: 100%; }
+#photo-manager {
+  z-index: 5;
+  width: min(94vw, 480px);
+  max-height: min(76vh, 610px);
+  padding: 22px;
+  border: 1px solid #c6d7e490;
+  border-radius: 13px;
+  color: #f6ebd5;
+  background: #172b40f7;
+  box-shadow: 0 21px 70px #030917b3;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+#photo-manager::backdrop { background: #07101eab; }
+#photo-manager header { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+#photo-manager h2 { margin: 0; font-size: 1.18rem; font-weight: 650; }
+#photo-manager p { margin: 8px 0 14px; color: #e1dfd6; font-size: .92rem; }
+#photo-manager p:empty { display: none; }
+#photo-manager button {
+  border: 1px solid #d0c8b970;
+  border-radius: 6px;
+  padding: 6px 12px;
+  color: #f7ead0;
+  background: #2a4359;
+  cursor: pointer;
+  font: inherit;
+}
+#photo-manager #choose-photos { margin-top: 14px; color: #172235; background: #f1dfb6; }
+#photo-manager #close-photo-manager { min-width: 38px; padding: 0 8px; font-size: 1.35rem; }
+#saved-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 2px;
+}
+#saved-photos article { min-width: 0; display: grid; gap: 6px; }
+#saved-photos img { width: 100%; height: auto; aspect-ratio: 1.25; object-fit: cover; border: 3px solid #f1eadb; }
+#saved-photos button { padding: 4px; font-size: .88rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

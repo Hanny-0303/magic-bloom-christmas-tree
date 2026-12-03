@@ -35,18 +35,31 @@
       <button id="music" type="button" aria-label="更换本机圣诞配乐" title="更换本机配乐">
         <span aria-hidden="true">♫</span>
       </button>
-      <button id="add-photos" type="button" aria-label="添加本机照片" title="添加本机照片">
+      <button id="add-photos" type="button" aria-label="管理本机照片" title="管理本机照片">
         <span class="photo-icon" aria-hidden="true"></span>
       </button>
-      <button id="show-photos" type="button" aria-label="查看照片" aria-controls="photo-gallery" aria-expanded="false" title="查看照片" hidden>
+      <button id="show-photos" type="button" aria-label="查看飘落的照片和摆件" aria-controls="photo-gallery" aria-expanded="false" title="查看照片和摆件" hidden>
         <span class="eye-icon" aria-hidden="true"></span>
       </button>
     </div>
     <input id="photo-files" type="file" accept="image/*" multiple hidden>
-    <section id="photo-gallery" aria-label="本机照片" hidden>
+    <dialog id="photo-manager" aria-labelledby="photo-manager-title">
+      <header>
+        <h2 id="photo-manager-title">本机照片</h2>
+        <button id="close-photo-manager" type="button" aria-label="关闭照片管理">×</button>
+      </header>
+      <p>照片保存在这个浏览器里，成树后会自动出现。</p>
+      <div id="saved-photos"></div>
+      <p id="photo-manager-status" role="status"></p>
+      <button id="choose-photos" type="button">添加照片</button>
+    </dialog>
+    <section id="photo-gallery" aria-label="飘落的照片和摆件" hidden>
       <div id="photo-thumbnails"><div id="photos-behind-tree"></div></div>
-      <button id="viewed-photo" type="button" aria-label="返回照片列表" hidden>
+      <button id="viewed-photo" type="button" aria-label="放回照片" hidden>
         <img alt="正在查看的照片">
+      </button>
+      <button id="viewed-prop" type="button" aria-label="放回摆件" hidden>
+        <canvas width="256" height="256" aria-hidden="true"></canvas>
       </button>
     </section>
     <p class="sr-only" id="photo-status" role="status"></p>

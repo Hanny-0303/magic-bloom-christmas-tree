@@ -5,7 +5,9 @@ const miniatureVolume = (() => {
   const canvas = document.createElement('canvas');
   const tile = 128;
   const columns = 4;
-  canvas.width = canvas.height = tile * columns;
+  const large = 256;
+  canvas.width = tile * columns + large;
+  canvas.height = tile * columns;
   const gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false });
   if (!gl) return null;
 
@@ -114,12 +116,20 @@ const miniatureVolume = (() => {
       edge1[2] * edge2[0] - edge1[0] * edge2[2],
       edge1[0] * edge2[1] - edge1[1] * edge2[0],
     ];
-    for (const p of [a, b, c]) out.push(...p.slice(0, 3), ...n, p[3] ?? .5, p[4] ?? .5, material);
+    [a, b, c].forEach((p, index) => {
+      const direction = Array.isArray(n[0]) ? n[index] : n;
+      out.push(...p.slice(0, 3), ...direction, p[3] ?? .5, p[4] ?? .5, material);
+    });
   }
 
   function quad(out, a, b, c, d, normal, material) {
-    triangle(out, a, b, c, normal, material);
-    triangle(out, a, c, d, normal, material);
+    if (normal && Array.isArray(normal[0])) {
+      triangle(out, a, b, c, normal.slice(0, 3), material);
+      triangle(out, a, c, d, [normal[0], normal[2], normal[3]], material);
+    } else {
+      triangle(out, a, b, c, normal, material);
+      triangle(out, a, c, d, normal, material);
+    }
   }
 
   function box(out, x, top, z, w, h, d, material) {
@@ -143,8 +153,11 @@ const miniatureVolume = (() => {
       for (let column = 0; column < 36; column += 1) {
         const a = column * Math.PI / 18;
         const b = a + Math.PI / 18;
+        const [y, r] = profile[row], [nextY, nextR] = profile[row + 1];
+        const normal = angle => [(nextY - y) * Math.cos(angle), r - nextR, (nextY - y) * Math.sin(angle)];
         quad(out, pointAt(profile[row], a), pointAt(profile[row + 1], a),
-          pointAt(profile[row + 1], b), pointAt(profile[row], b), null, material);
+          pointAt(profile[row + 1], b), pointAt(profile[row], b),
+          [normal(a), normal(a), normal(b), normal(b)], material);
       }
     }
   }
@@ -180,8 +193,10 @@ const miniatureVolume = (() => {
     };
     for (let row = 0; row < 24; row += 1) {
       for (let col = 0; col < 40; col += 1) {
-        quad(out, pointAt(row, col), pointAt(row + 1, col), pointAt(row + 1, col + 1),
-          pointAt(row, col + 1), null, 6);
+        const points = [pointAt(row, col), pointAt(row + 1, col),
+          pointAt(row + 1, col + 1), pointAt(row, col + 1)];
+        const normals = points.map(([x, y, z]) => [x, y + .17, z]);
+        quad(out, ...points, normals, 6);
       }
     }
     revolve(out, [[.188,.26],[.206,.33],[.24,.34],[.268,.32],[.43,.34],
@@ -303,8 +318,8 @@ const miniatureVolume = (() => {
     gl.drawArrays(gl.TRIANGLES, 0, model.count);
   }
 
-  function render(items) {
-    if (gl.isContextLost() || !items.length) return null;
+  function render(items, inspected) {
+    if (gl.isContextLost() || (!items.length && !inspected)) return null;
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     items.forEach((entry, index) => {
       const x = index % columns * tile;
@@ -312,7 +327,12 @@ const miniatureVolume = (() => {
       gl.viewport(x, canvas.height - y - tile, tile, tile);
       drawModel(entry);
     });
-    return { canvas, tile, columns };
+    const detail = inspected ? { x: tile * columns, y: 0, size: large } : null;
+    if (detail) {
+      gl.viewport(detail.x, canvas.height - large, large, large);
+      drawModel(inspected);
+    }
+    return { canvas, tile, columns, detail };
   }
 
   return { render };
